@@ -99,8 +99,13 @@ var bool bUseNewEyeHeightAlgorithm;
 // Fractional Parts of Pitch/Yaw Input
 var transient float PitchFraction, YawFraction;
 
+// The server's measured ping for this player, in ms, sent to them while they drive (see ServerUpdatePing).
+var int VehiclePingMS;
+
 replication
 {
+    reliable if (bNetDirty && Role == ROLE_Authority)
+        VehiclePingMS;
     unreliable if(Role==Role_Authority)
         ReceiveHit, ReceiveStats, ReceiveHitSound;
     reliable if (Role==Role_Authority)
@@ -118,6 +123,91 @@ replication
     unreliable if(Role == Role_Authority)
         SendHitPrim,SendHitAlt,SendFiredPrim,SendFiredAlt,
         SendDamagePrim,SendDamageAlt,sendDamageGR,sendPickups;
+}
+
+// Ping shown on the scoreboard (OldUnreal issue 505; fixes from WSUTComp V33, b707b0f).
+// On foot, the stock code measures the round trip in game time, which runs 1.1 times as
+// fast as real time at normal game speed, and its running average settles at 0.8 of the
+// samples, so the ping shown was about 0.88 of the real one. This redoes the average
+// with the real time and with weights that add up to 1. The stock code still runs first
+// for everything else; the ping it sends to the server every 4 seconds is one stock step
+// from this average, which is within about 0.1% of it.
+function LongClientAdjustPosition
+(
+    float TimeStamp,
+    name newState,
+    EPhysics newPhysics,
+    float NewLocX,
+    float NewLocY,
+    float NewLocZ,
+    float NewVelX,
+    float NewVelY,
+    float NewVelZ,
+    Actor NewBase,
+    float NewFloorX,
+    float NewFloorY,
+    float NewFloorZ
+)
+{
+    local float OldExactPing, NewPing;
+
+    OldExactPing = ExactPing;
+    Super.LongClientAdjustPosition(TimeStamp, newState, newPhysics, NewLocX, NewLocY, NewLocZ,
+        NewVelX, NewVelY, NewVelZ, NewBase, NewFloorX, NewFloorY, NewFloorZ);
+
+    if (PlayerReplicationInfo == None || bDemoOwner)
+        return;
+
+    NewPing = FMin(1.5, (Level.TimeSeconds - TimeStamp) / Level.TimeDilation);
+    if (OldExactPing < 0.004)
+        ExactPing = FMin(0.3, NewPing);
+    else
+    {
+        if (NewPing > 2 * OldExactPing)
+            NewPing = FMin(NewPing, 3 * OldExactPing);
+        ExactPing = FMin(0.99, 0.99 * OldExactPing + 0.01 * NewPing);
+    }
+    PlayerReplicationInfo.Ping = Min(250.0 * ExactPing, 255);
+}
+
+// While driving, the stock client code takes its ping from GETPING, which is always 0 on
+// a client, so the ping shown and sent to the server sank toward 0 and stayed low for a
+// while after leaving the vehicle. The server uses its own measurement instead and sends
+// it back to the player (VehiclePingMS, used in PlayerDriving.PlayerMove).
+function ServerUpdatePing(int NewPing)
+{
+    if (Vehicle(Pawn) != None)
+    {
+        NewPing = Min(int(ConsoleCommand("GETPING")), 990);
+        VehiclePingMS = NewPing;
+    }
+    Super.ServerUpdatePing(NewPing);
+}
+
+state PlayerDriving
+{
+ignores SeePlayer, HearNoise, Bump;
+
+    // The stock 4-second ping update, with the server's measurement. Setting
+    // LastPingUpdate first makes the stock code skip its own (GETPING) update.
+    function PlayerMove(float DeltaTime)
+    {
+        if (Role < ROLE_Authority && PlayerReplicationInfo != None && !bDemoOwner
+            && Level.TimeSeconds - LastPingUpdate > 4)
+        {
+            LastPingUpdate = Level.TimeSeconds;
+            if (VehiclePingMS > 0)
+            {
+                ExactPing = 0.001 * VehiclePingMS;
+                VehiclePingMS = 0;
+            }
+            PlayerReplicationInfo.Ping = Min(250.0 * ExactPing, 255);
+            PlayerReplicationInfo.bReceivedPing = true;
+            OldPing = ExactPing;
+            ServerUpdatePing(1000 * ExactPing);
+        }
+        Super.PlayerMove(DeltaTime);
+    }
 }
 
 
