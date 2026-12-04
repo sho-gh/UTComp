@@ -2106,6 +2106,9 @@ function bool AllowTextMessage(string Msg)
     for ( k=3; k>0; k-- )
         LastBroadcastString[k] = LastBroadcastString[k-1];
 
+    // Remember this message, so the same text again within 5 seconds is blocked. The
+    // stock 3369 code never stored it, so that check never matched (fixed in 3374-RC3).
+    LastBroadcastString[0] = Msg;
     LastBroadcastTime = Level.TimeSeconds;
     return true;
 }
