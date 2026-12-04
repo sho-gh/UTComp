@@ -40,7 +40,7 @@ var int MaxMultiDodges;
 var int MinNetSpeed;
 var int MaxNetSpeed;
 
-// var float InstaFireRate;
+var float InstaFireRate; // seconds between Instagib rifle (SSR) shots
 
 
 replication
@@ -54,7 +54,7 @@ replication
         benableDoubleDamage, ServerMaxPlayers, bEnableTimedOvertime,
         MaxPlayersClone, bEnableAdvancedVotingOptions, VotingOptions, LinePRI, bEnableTimedOvertimeVoting,
         bEnableEnhancedNetCodeVoting,bEnableEnhancedNetCode, bEnableWarmupVoting,
-        bAllowRestartVoteEvenIfMapVotingIsTurnedOff, MaxMultiDodges, MinNetSpeed, MaxNetSpeed; //, InstaFireRate;
+        bAllowRestartVoteEvenIfMapVotingIsTurnedOff, MaxMultiDodges, MinNetSpeed, MaxNetSpeed, InstaFireRate;
 }
 
 defaultproperties

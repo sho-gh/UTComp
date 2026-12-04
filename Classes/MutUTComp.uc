@@ -35,7 +35,7 @@ var config byte EnableWarmupWeaponsMode;
 var config int WarmupTime;
 var config int WarmupHealth;
 
-// var config float InstaFireRate;
+var config float InstaFireRate; // seconds between Instagib rifle (SSR) shots, 0.2 to 2.0
 
 var config bool bForceMapVoteMatchPrefix;
 var config bool bEnableTimedOvertime;
@@ -523,7 +523,7 @@ function SpawnReplicationClass()
     RepInfo.bEnableTimedOvertime=bEnableTimedOvertime;
     RepInfo.bEnableEnhancedNetcode=bEnableEnhancedNetcode;
     RepInfo.bEnableEnhancedNetcodeVoting=bEnableEnhancedNetcodeVoting;
-    // RepInfo.InstaFireRate = InstaFireRate;
+    RepInfo.InstaFireRate = FClamp(InstaFireRate, 0.2, 2.0);
     RepInfo.MaxMultiDodges = MaxMultiDodges;
     RepInfo.MinNetSpeed = MinNetSpeed;
     RepInfo.MaxNetSpeed = MaxNetSpeed;
@@ -1060,6 +1060,7 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "MaxMultiDodges", "Number of additional dodges",255, 1, "Text","2;0:99",);
     PlayInfo.AddSetting("UTComp Settings", "MinNetSpeed", "Minimum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
     PlayInfo.AddSetting("UTComp Settings", "MaxNetSpeed", "Maximum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
+    PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
 
     PlayInfo.AddSetting("UTComp Settings", "bEnableVoting", "Enable Voting", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
@@ -1069,7 +1070,6 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "bEnableEnhancedNetcodeVoting", "Allow players to vote on enhanced netcode setting", 1, 1,"Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableMapVoting", "Allow players to vote for map changes", 1, 1,"Check");
     PlayInfo.AddSetting("UTComp Settings", "WarmupTime", "Warmup Time",1, 1, "Text","0;0:1800",,True,True);
-    // PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Fire rate for the Instagib rifle", 1, 1, "Text", "3;0.2:2");
 
 
     PlayInfo.PopClass();
@@ -1100,7 +1100,7 @@ static event string GetDescriptionText(string PropName)
         case "WarmupTime": return "Time for warmup. Set this to 0 for unlimited, otherwise it is the time in seconds.";
         case "MinNetSpeed": return "Minimum NetSpeed for clients on this server";
         case "MaxNetSpeed": return "Maximum NetSpeed for clients on this server";
-        // case "InstaFireRate": return "Fire rate for the Instagib rifle";
+        case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }
@@ -1189,6 +1189,7 @@ defaultproperties
 	bShieldFix=True
 	MinNetSpeed=15000
 	MaxNetSpeed=25000
+	InstaFireRate=0.700000
 	VotingGametype(0)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=0?Mutator=XWeapons.MutNoSuperWeapon,XGame.MutNoAdrenaline?weaponstay=false?DoubleDamage=false?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="1v1")
 	VotingGametype(1)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=50?weaponstay=True?DoubleDamage=True?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="FFA")
 	VotingGametype(2)=(GametypeOptions="?game=XGame.xTeamGame?timelimit=20?goalscore=0?minplayers=0?Mutator=XWeapons.MutNoSuperWeapon?FriendlyfireScale=1.00?weaponstay=False?DoubleDamage=True?GrenadesOnSpawn=1?TimedOverTimeLength=5",GametypeName="Team Deathmatch")

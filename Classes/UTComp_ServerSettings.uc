@@ -53,6 +53,7 @@ var config string AutoDemoRecMask;
 var config byte EnableWarmupWeaponsMode;
 var config int WarmupTime;
 var config int WarmupHealth;
+var config float InstaFireRate;
 var config bool bForceMapVoteMatchPrefix;
 var config bool bEnableTimedOvertime;
 var config int TimedOverTimeLength;
@@ -109,6 +110,7 @@ function SaveFrom(MutUTComp M)
     EnableWarmupWeaponsMode = M.default.EnableWarmupWeaponsMode;
     WarmupTime = M.default.WarmupTime;
     WarmupHealth = M.default.WarmupHealth;
+    InstaFireRate = M.default.InstaFireRate;
     bForceMapVoteMatchPrefix = M.default.bForceMapVoteMatchPrefix;
     bEnableTimedOvertime = M.default.bEnableTimedOvertime;
     TimedOverTimeLength = M.default.TimedOverTimeLength;
@@ -194,6 +196,8 @@ function ApplyTo(MutUTComp M)
     M.WarmupTime = WarmupTime;
     M.default.WarmupHealth = WarmupHealth;
     M.WarmupHealth = WarmupHealth;
+    M.default.InstaFireRate = InstaFireRate;
+    M.InstaFireRate = InstaFireRate;
     M.default.bForceMapVoteMatchPrefix = bForceMapVoteMatchPrefix;
     M.bForceMapVoteMatchPrefix = bForceMapVoteMatchPrefix;
     M.default.bEnableTimedOvertime = bEnableTimedOvertime;
@@ -236,6 +240,9 @@ function ApplyTo(MutUTComp M)
     M.default.VotingGametype = M.VotingGametype;
 }
 
+// InstaFireRate has a default because settings saved by older versions have no
+// InstaFireRate line, and would otherwise be imported as 0.
 defaultproperties
 {
+    InstaFireRate=0.700000
 }
