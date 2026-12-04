@@ -102,9 +102,6 @@ var transient float PitchFraction, YawFraction;
 // The server's measured ping for this player, in ms, sent to them while they drive (see ServerUpdatePing).
 var int VehiclePingMS;
 
-// Set when a dodge starts, cleared on landing (see PlayerWalking.ProcessMove).
-var bool bDodgedThisFall;
-
 replication
 {
     reliable if (bNetDirty && Role == ROLE_Authority)
@@ -335,8 +332,12 @@ event PlayerTick(float deltatime)
         }
     }
 
-    // Multi-dodges are counted in PlayerWalking.ProcessMove, next to the landing code
-    // that has to agree with the server (see there).
+    if (DoubleClickDir == DCLICK_Active &&
+        UTComp_xPawn(Pawn) != none && UTComp_xPawn(Pawn).MultiDodgesRemaining > 0
+    ) {
+        UTComp_xPawn(Pawn).MultiDodgesRemaining -= 1;
+        DoubleClickDir = DCLICK_None;
+    }
 
     if (Level.NetMode == NM_Client && RepInfo != none) {
         if (Player.CurrentNetSpeed > RepInfo.MaxNetSpeed)
@@ -2591,84 +2592,18 @@ function ResetNet()
         UTCompPRI.RealKills=0;
 }
 
-// bDodgedThisFall is normally cleared on landing (PlayerWalking.NotifyLanded). Clear it for
-// every new pawn too, so it can't carry over a respawn: on the server (Possess) and on the
-// owning client (ClientRestart).
-function Possess(Pawn aPawn)
-{
-    bDodgedThisFall = false;
-    Super.Possess(aPawn);
-}
-
-function ClientRestart(Pawn NewPawn)
-{
-    bDodgedThisFall = false;
-    Super.ClientRestart(NewPawn);
-}
-
 state PlayerWalking
 {
-    // The stock BeginState clears DoubleClickDir (for example after swimming), so the
-    // dodge flag is cleared with it.
-    function BeginState()
-    {
-        bDodgedThisFall = false;
-        Super.BeginState();
-    }
-
-    // Multi-dodge landings (fix from WSUTComp V28, 9beef01). Multi-dodges used to be
-    // counted in PlayerTick, which runs only on the player's own machine. There, using up
-    // a multi-dodge cleared DoubleClickDir, so the player landed at full speed, while the
-    // server, whose DoubleClickDir was still DCLICK_Active, slowed the landing to 0.8 and
-    // then corrected the player's position.
-    //
-    // Now ProcessMove, which runs on both sides and is where the stock code starts a dodge,
-    // remembers the dodge until landing (bDodgedThisFall), so the player's own machine
-    // also slows the landing to 0.8. The server's movement is unchanged: its
-    // DoubleClickDir stays DCLICK_Active until landing, as before, so bDodgedThisFall
-    // gives it the same answer.
-    //
-    // Only the player's own machine (a Viewport) uses up multi-dodges, as before: freeing
-    // DoubleClickDir is what lets its input start the next dodge; the server performs
-    // whatever dodges the player's moves contain. Counting on the server too would also
-    // change its MultiDodgesRemaining, which is replicated, and a late copy could then
-    // overwrite the player's own count in mid-air.
-    function ProcessMove(float DeltaTime, vector NewAccel, eDoubleClickDir DoubleClickMove, rotator DeltaRot)
-    {
-        Super.ProcessMove(DeltaTime, NewAccel, DoubleClickMove, DeltaRot);
-
-        if (DoubleClickDir != DCLICK_Active || UTComp_xPawn(Pawn) == None)
-            return;
-
-        bDodgedThisFall = true;
-
-        // Use up a multi-dodge and free DoubleClickDir for the next dodge (refilled in
-        // UTComp_xPawn.Landed).
-        if (Viewport(Player) != None && UTComp_xPawn(Pawn).MultiDodgesRemaining > 0)
-        {
-            UTComp_xPawn(Pawn).MultiDodgesRemaining -= 1;
-            DoubleClickDir = DCLICK_None;
-        }
-    }
-
     function bool NotifyLanded(vector HitNormal)
     {
-        local bool bWasDodging;
-
-        // A dodge landing, even if a multi-dodge cleared DoubleClickDir.
-        bWasDodging = (DoubleClickDir == DCLICK_Active) || bDodgedThisFall;
-        bDodgedThisFall = false;
-
         if (DoubleClickDir == DCLICK_Active)
         {
             DoubleClickDir = DCLICK_Done;
             ClearDoubleClick();
+            Pawn.Velocity *= Vect(0.8,0.8,1.0);
         }
         else
             DoubleClickDir = DCLICK_None;
-
-        if (bWasDodging && Pawn != None)
-            Pawn.Velocity *= Vect(0.8,0.8,1.0);
 
         if ( Global.NotifyLanded(HitNormal) )
             return true;
