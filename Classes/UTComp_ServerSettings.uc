@@ -66,6 +66,7 @@ var config int MaxNetSpeed;
 var config float PawnCollisionHistoryLength;
 var config bool bSSRPassThrough;
 var config float SlopeClearance;
+var config float NetMoveDelta;
 var config array<MutUTComp.MapVotePair> VotingGametype;
 var config bool bEnableEnhancedNetCode;
 var config bool bEnableEnhancedNetCodeVoting;
@@ -126,6 +127,7 @@ function SaveFrom(MutUTComp M)
     PawnCollisionHistoryLength = M.default.PawnCollisionHistoryLength;
     bSSRPassThrough = M.default.bSSRPassThrough;
     SlopeClearance = M.default.SlopeClearance;
+    NetMoveDelta = M.default.NetMoveDelta;
     VotingGametype = M.default.VotingGametype;
     bEnableEnhancedNetCode = M.default.bEnableEnhancedNetCode;
     bEnableEnhancedNetCodeVoting = M.default.bEnableEnhancedNetCodeVoting;
@@ -228,6 +230,8 @@ function ApplyTo(MutUTComp M)
     M.bSSRPassThrough = bSSRPassThrough;
     M.default.SlopeClearance = SlopeClearance;
     M.SlopeClearance = SlopeClearance;
+    M.default.NetMoveDelta = NetMoveDelta;
+    M.NetMoveDelta = NetMoveDelta;
     M.default.VotingGametype = VotingGametype;
     M.VotingGametype = VotingGametype;
     M.default.bEnableEnhancedNetCode = bEnableEnhancedNetCode;
@@ -256,7 +260,7 @@ function ApplyTo(MutUTComp M)
 // older versions have no line for them, and would otherwise be imported as 0 or
 // False: InstaFireRate 0 would mean the fastest fire rate, a history length of 0
 // would turn the rewind off, and pass-through would be turned off. (SlopeClearance
-// starts at 0, off, so it needs no line here.)
+// and NetMoveDelta start at 0, off, so they need no line here.)
 defaultproperties
 {
     InstaFireRate=0.700000

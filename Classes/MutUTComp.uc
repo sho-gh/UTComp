@@ -63,6 +63,11 @@ var config bool bSSRPassThrough;
 // (the default, until it has been tested with multi-dodge), up to 1.0; WSUTComp's
 // default is 0.1. (Same name as WSUTComp's setting.)
 var config float SlopeClearance;
+// Shortest time, in seconds, between two move updates a player sends to the server
+// (see BS_xPlayer.MoveUpdateDelta). 0 = off (the default): the stock 3369 rule, which
+// halves the rate above 10 players. 0.011 is 3374-RC3's rule (about 90 a second at
+// any player count). Same name as WSUTComp's setting, but 0 means off here.
+var config float NetMoveDelta;
 
 // False in a new version's (new package's) section, which makes
 // ImportServerSettings() copy the settings saved by the previous version.
@@ -561,6 +566,7 @@ function SpawnReplicationClass()
     RepInfo.InstaFireRate = FClamp(InstaFireRate, 0.2, 2.0);
     RepInfo.bSSRPassThrough = bSSRPassThrough;
     RepInfo.SlopeClearance = FClamp(SlopeClearance, 0.0, 1.0);
+    RepInfo.NetMoveDelta = FClamp(NetMoveDelta, 0.0, 0.05);
     RepInfo.MaxMultiDodges = MaxMultiDodges;
     RepInfo.MinNetSpeed = MinNetSpeed;
     RepInfo.MaxNetSpeed = MaxNetSpeed;
@@ -1101,6 +1107,7 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.0:1.0",);
     PlayInfo.AddSetting("UTComp Settings", "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
+    PlayInfo.AddSetting("UTComp Settings", "NetMoveDelta", "Seconds between player move updates (0 = off, 0.011 = 3374 rate)",255, 1, "Text","8;0.0:0.05",);
 
     PlayInfo.AddSetting("UTComp Settings", "bEnableVoting", "Enable Voting", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
@@ -1144,6 +1151,7 @@ static event string GetDescriptionText(string PropName)
         case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Applies from the next map.";
         case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0 to 1.0. Applies from the next map.";
         case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0 (the default) turns it off; 0.1 is the usual value (WSUTComp's default); up to 1.0. Applies from the next map.";
+        case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0 (the default) keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. 0.011 is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }
@@ -1236,6 +1244,7 @@ defaultproperties
 	PawnCollisionHistoryLength=0.350000
 	bSSRPassThrough=True
 	SlopeClearance=0.000000
+	NetMoveDelta=0.000000
 	VotingGametype(0)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=0?Mutator=XWeapons.MutNoSuperWeapon,XGame.MutNoAdrenaline?weaponstay=false?DoubleDamage=false?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="1v1")
 	VotingGametype(1)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=50?weaponstay=True?DoubleDamage=True?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="FFA")
 	VotingGametype(2)=(GametypeOptions="?game=XGame.xTeamGame?timelimit=20?goalscore=0?minplayers=0?Mutator=XWeapons.MutNoSuperWeapon?FriendlyfireScale=1.00?weaponstay=False?DoubleDamage=True?GrenadesOnSpawn=1?TimedOverTimeLength=5",GametypeName="Team Deathmatch")

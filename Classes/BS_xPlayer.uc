@@ -184,6 +184,17 @@ function ServerUpdatePing(int NewPing)
     Super.ServerUpdatePing(NewPing);
 }
 
+// Move update rate (server setting NetMoveDelta; 0 = off, the stock 3369 rule in
+// ModernPlayer). Otherwise the 3374 rule: at most one update per NetMoveDelta seconds,
+// whatever the number of players, and never more than the netspeed allows.
+// 3374-RC3 itself uses 0.011 (about 90 a second).
+function float MoveUpdateDelta()
+{
+    if (RepInfo != None && RepInfo.NetMoveDelta > 0)
+        return FMax(RepInfo.NetMoveDelta, 2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+    return Super.MoveUpdateDelta();
+}
+
 state PlayerDriving
 {
 ignores SeePlayer, HearNoise, Bump;
