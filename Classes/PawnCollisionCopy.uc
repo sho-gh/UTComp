@@ -31,8 +31,9 @@ struct PawnHistoryElement
 
 var array<PawnHistoryElement> PawnHistory;
 
-//Furthest we will allow backtracking
-const MAX_HISTORY_LENGTH = 0.350;
+//Furthest we will allow backtracking: MutUTComp.PawnCollisionHistoryLength,
+//set in SetPawn (0.35 s by default)
+var float MaxHistoryLength;
 
 var bool bCrouched;
 
@@ -57,6 +58,8 @@ function SetPawn(Pawn Other)
     if(M==None)
         foreach DynamicActors(class'MutUTComp', M)
             break;
+    if(M!=None)
+        MaxHistoryLength = FClamp(M.PawnCollisionHistoryLength, 0.0, 1.0);
     CrouchHeight=CopiedPawn.CrouchHeight;
     CrouchRadius=CopiedPawn.CrouchRadius;
     bUseCylinderCollision = CopiedPawn.bUseCylinderCollision;
@@ -318,9 +321,9 @@ function AddHistory()
 
 function RemoveOutdatedHistory()
 {
-    while(PawnHistory.Length > 0 && PawnHistory[0].TimeStamp + MAX_HISTORY_LENGTH < M.ClientTimeStamp )
+    while(PawnHistory.Length > 0 && PawnHistory[0].TimeStamp + MaxHistoryLength < M.ClientTimeStamp )
        PawnHistory.Remove(0,1);
-    while(LocCurveX.Points.Length > 0 &&  LocCurveX.Points[0].InVal + MAX_HISTORY_LENGTH < M.ClientTimeStamp)
+    while(LocCurveX.Points.Length > 0 &&  LocCurveX.Points[0].InVal + MaxHistoryLength < M.ClientTimeStamp)
     {
         LocCurveX.Points.Remove(0,1);
         LocCurveY.Points.Remove(0,1);
@@ -330,6 +333,7 @@ function RemoveOutdatedHistory()
 
 defaultproperties
 {
+	MaxHistoryLength=0.350000
 	CrouchHeight=29.000000
 	CrouchRadius=25.000000
 	bHidden=True

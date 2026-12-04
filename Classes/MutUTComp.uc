@@ -52,6 +52,13 @@ var config int MaxMultiDodges;
 var config int MinNetSpeed;
 var config int MaxNetSpeed;
 
+// Seconds of position history the server keeps per player for the enhanced
+// netcode's rewind. Shooters with more ping than this are only compensated up to
+// it. 0 to 1.0. (Same name as WSUTComp's setting.)
+var config float PawnCollisionHistoryLength;
+// Whether Instagib rifle (SSR) beams pass through players and hit the ones behind
+var config bool bSSRPassThrough;
+
 // False in a new version's (new package's) section, which makes
 // ImportServerSettings() copy the settings saved by the previous version.
 var config bool bSettingsImported;
@@ -541,6 +548,7 @@ function SpawnReplicationClass()
     RepInfo.bEnableEnhancedNetcode=bEnableEnhancedNetcode;
     RepInfo.bEnableEnhancedNetcodeVoting=bEnableEnhancedNetcodeVoting;
     RepInfo.InstaFireRate = FClamp(InstaFireRate, 0.2, 2.0);
+    RepInfo.bSSRPassThrough = bSSRPassThrough;
     RepInfo.MaxMultiDodges = MaxMultiDodges;
     RepInfo.MinNetSpeed = MinNetSpeed;
     RepInfo.MaxNetSpeed = MaxNetSpeed;
@@ -1078,6 +1086,8 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "MinNetSpeed", "Minimum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
     PlayInfo.AddSetting("UTComp Settings", "MaxNetSpeed", "Maximum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
     PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
+    PlayInfo.AddSetting("UTComp Settings", "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
+    PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.0:1.0",);
 
     PlayInfo.AddSetting("UTComp Settings", "bEnableVoting", "Enable Voting", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
@@ -1118,6 +1128,8 @@ static event string GetDescriptionText(string PropName)
         case "MinNetSpeed": return "Minimum NetSpeed for clients on this server";
         case "MaxNetSpeed": return "Maximum NetSpeed for clients on this server";
         case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Applies from the next map.";
+        case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Applies from the next map.";
+        case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0 to 1.0. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }
@@ -1207,6 +1219,8 @@ defaultproperties
 	MinNetSpeed=15000
 	MaxNetSpeed=25000
 	InstaFireRate=0.700000
+	PawnCollisionHistoryLength=0.350000
+	bSSRPassThrough=True
 	VotingGametype(0)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=0?Mutator=XWeapons.MutNoSuperWeapon,XGame.MutNoAdrenaline?weaponstay=false?DoubleDamage=false?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="1v1")
 	VotingGametype(1)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=50?weaponstay=True?DoubleDamage=True?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="FFA")
 	VotingGametype(2)=(GametypeOptions="?game=XGame.xTeamGame?timelimit=20?goalscore=0?minplayers=0?Mutator=XWeapons.MutNoSuperWeapon?FriendlyfireScale=1.00?weaponstay=False?DoubleDamage=True?GrenadesOnSpawn=1?TimedOverTimeLength=5",GametypeName="Team Deathmatch")

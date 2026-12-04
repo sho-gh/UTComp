@@ -14,6 +14,107 @@ var vector BelievedHitLocation;
 var float averdt;
 var bool bFirstGo;
 
+// A hit beyond the first player of a pass-through beam, see TracePassThrough
+struct PassHit
+{
+    var Actor Other;
+    var vector HitLocation;      // on the rewound copy
+    var vector PawnHitLocation;  // moved onto the real player
+};
+
+// Most actors one pass-through beam can hit after the first (a safety limit)
+const MAX_PASS_THROUGH_HITS = 8;
+
+// Whether a hit at PawnHitLocation (on the real player, not the rewound copy) is a
+// headshot
+function bool IsHeadShotHit(Pawn P, vector PawnHitLocation, vector X)
+{
+    local float Dist;
+
+    return P.IsHeadShot(PawnHitLocation, X, 1.0) || P.GetClosestBone(PawnHitLocation, X, Dist, 'head', HeadShotRadius) == 'head';
+}
+
+// Follows a pass-through beam beyond FirstHit, with the collision copies rewound by
+// RewindDT (the rewind the first hit was found at), and collects what it hits. Each
+// player's copy is switched off once the beam has gone through it. The beam stops at
+// the first thing that isn't a player; BeamEnd and BeamEndNormal say where.
+// The stock TracePart did this after the rewind was undone, so the players behind
+// the first were hit where they are now, not where the shooter saw them.
+function TracePassThrough(vector Start, vector End, Pawn FirstHit, float RewindDT,
+    out array<PassHit> Hits, out vector BeamEnd, out vector BeamEndNormal)
+{
+    local Actor Other;
+    local vector HL, HN, PHL;
+    local Pawn LastHit;
+    local PawnCollisionCopy PCC;
+    local int n;
+
+    // The believed-hit search may have left the copies at another rewind
+    TimeTravel(RewindDT);
+    LastHit = FirstHit;
+    BeamEnd = End;
+    BeamEndNormal = vect(0,0,0);
+
+    for (n = 0; n < MAX_PASS_THROUGH_HITS; n++)
+    {
+        // Don't hit the copy of the player the beam has just gone through
+        for (PCC = NewNet_SuperShockRifle(Weapon).M.PCC; PCC != None; PCC = PCC.Next)
+            if (PCC.CopiedPawn == LastHit)
+                PCC.TurnOffCollision();
+
+        Other = DoTimeTravelTrace(HL, HN, End, Start);
+        if (Other == None)
+            return; // nothing more within the beam's range
+
+        if (Other.IsA('PawnCollisionCopy'))
+        {
+            PHL = HL + PawnCollisionCopy(Other).CopiedPawn.Location - Other.Location;
+            Other = PawnCollisionCopy(Other).CopiedPawn;
+        }
+        else
+            PHL = HL;
+
+        BeamEnd = HL;
+        if (Other.bWorldGeometry)
+        {
+            BeamEndNormal = HN;
+            return;
+        }
+        if (Other == Instigator || HL == Start)
+            return;
+
+        Hits.Length = Hits.Length + 1;
+        Hits[Hits.Length-1].Other = Other;
+        Hits[Hits.Length-1].HitLocation = HL;
+        Hits[Hits.Length-1].PawnHitLocation = PHL;
+
+        if (Pawn(Other) == None)
+            return;
+        LastHit = Pawn(Other);
+        Start = HL;
+    }
+}
+
+// Damages one actor behind the first player hit by a pass-through beam, with the
+// same damage and headshot test as the first
+function DamagePassThroughHit(PassHit H, vector X)
+{
+    local int Damage;
+
+    if (H.Other == None || H.Other.bDeleteMe)
+        return;
+
+    Damage = DamageMin;
+    if ( (DamageMin != DamageMax) && (FRand() > 0.5) )
+        Damage += Rand(1 + DamageMax - DamageMin);
+    Damage = Damage * DamageAtten;
+
+    if ((Pawn(H.Other) != None) && IsHeadShotHit(Pawn(H.Other), H.PawnHitLocation, X))
+        H.Other.TakeDamage(Damage, Instigator, H.PawnHitLocation, Momentum*X, DamageTypeHeadShot);
+    else
+        H.Other.TakeDamage(Damage, Instigator, H.PawnHitLocation, Momentum*X, DamageType);
+}
+
 function PlayFiring()
 {
    super.PlayFiring();
@@ -49,7 +150,11 @@ function DoTrace(Vector Start, Rotator Dir)
     local actor AltOther;
 	local vector AltHitlocation,altHitNormal,altPawnHitLocation;
 	local float f;
-    local float dist;
+    local float UsedDT;            // the rewind the chosen hit was found at
+    local array<PassHit> Extra;    // players behind the first, see TracePassThrough
+    local bool bPassedThrough;
+    local vector BeamEnd, BeamEndNormal, SegStart;
+    local int i;
 
 //	local vector ShockLoc;
 
@@ -66,6 +171,7 @@ function DoTrace(Vector Start, Rotator Dir)
     while (true)
     {
         TimeTravel(pingDT);
+        UsedDT = PingDT;
         bDoReflect = false;
         X = Vector(Dir);
         End = Start + TraceRange * X;
@@ -114,6 +220,7 @@ function DoTrace(Vector Start, Rotator Dir)
                        Other=altOther;
                        PawnHitLocation=AltPawnHitLocation;
                        HitLocation=AltHitLocation;
+                       UsedDT = PingDT-f;
                        f=10.0;
                     }
                     if(f > 0.00)
@@ -153,6 +260,7 @@ function DoTrace(Vector Start, Rotator Dir)
                        Other=altOther;
                        PawnHitLocation=AltPawnHitLocation;
                        HitLocation=altHitLocation;
+                       UsedDT = PingDT-f;
                        f=10.0;
                     }
                     if(f > 0.00)
@@ -165,6 +273,16 @@ function DoTrace(Vector Start, Rotator Dir)
             }
         }
         bFirstGo=false;
+
+        // With pass-through on, follow the beam through the player it hit to the
+        // players behind, while the copies are still rewound
+        Extra.Length = 0;
+        bPassedThrough = false;
+        if (Pawn(Other) != None && Other != Instigator && AllowMultiHit())
+        {
+            bPassedThrough = true;
+            TracePassThrough(HitLocation, End, Pawn(Other), UsedDT, Extra, BeamEnd, BeamEndNormal);
+        }
         UnTimeTravel();
 
         if ( Other != None && (Other != Instigator || ReflectNum > 0) )
@@ -187,13 +305,17 @@ function DoTrace(Vector Start, Rotator Dir)
 
                 if (HeadShotPawn != None)
                     HeadShotPawn.TakeDamage(Damage, Instigator, PawnHitLocation, Momentum*X, DamageTypeHeadShot);
-                else if ((Pawn(Other) != None) && (Pawn(Other).IsHeadShot(HitLocation, X, 1.0) || Other.GetClosestBone( HitLocation, X, dist, 'head', HeadShotRadius ) == 'head'))
+                // The head test uses PawnHitLocation, the hit moved onto the real
+                // player: HitLocation is on the rewound copy, which can be a body-width
+                // away from the real player's head
+                else if ((Pawn(Other) != None) && IsHeadShotHit(Pawn(Other), PawnHitLocation, X))
                     Other.TakeDamage(Damage, Instigator, PawnHitLocation, Momentum*X, DamageTypeHeadShot);
                 else
                     Other.TakeDamage(Damage, Instigator, PawnHitLocation, Momentum*X, DamageType);
 
-                if ( (Pawn(Other) != None) && (HitLocation != Start) && AllowMultiHit() )
-				    TracePart(HitLocation,End,X,Dir,Pawn(Other));
+                // The players behind it, found at the same rewind
+                for (i = 0; i < Extra.Length; i++)
+                    DamagePassThroughHit(Extra[i], X);
 
                 HitNormal = Vect(0,0,0);
             }
@@ -208,6 +330,21 @@ function DoTrace(Vector Start, Rotator Dir)
         }
 
         SpawnBeamEffect(Start, Dir, HitLocation, HitNormal, ReflectNum);
+
+        // The beam beyond the first player, one segment per player. A ReflectNum
+        // of 1 keeps each segment's start where it is: with an Instigator, players'
+        // games would move it to the shooter's gun.
+        if (bPassedThrough && !bDoReflect)
+        {
+            SegStart = HitLocation;
+            for (i = 0; i < Extra.Length; i++)
+            {
+                SpawnBeamEffect(SegStart, Dir, Extra[i].HitLocation, vect(0,0,0), 1);
+                SegStart = Extra[i].HitLocation;
+            }
+            if (BeamEnd != SegStart)
+                SpawnBeamEffect(SegStart, Dir, BeamEnd, BeamEndNormal, 1);
+        }
 
         if (bDoReflect && ++ReflectNum < 4)
         {
@@ -365,7 +502,11 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
 
         Other = Weapon.Trace(HitLocation, HitNormal, End, Start, true);
 
-        if ( Other != None && (Other != Instigator || ReflectNum > 0) && AllowMultiHit())
+        // The shooter's own beam stops at the first thing it hits, player or wall,
+        // whether or not pass-through is on (the server draws the rest of a
+        // pass-through beam). With "&& AllowMultiHit()" here, turning pass-through
+        // off would have drawn this beam through walls to its full range.
+        if ( Other != None && (Other != Instigator || ReflectNum > 0) )
         {
             if (bReflective && Other.IsA('xPawn') && xPawn(Other).CheckReflect(HitLocation, RefNormal, DamageMin*0.25))
             {

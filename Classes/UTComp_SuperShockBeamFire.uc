@@ -3,11 +3,26 @@ class UTComp_SuperShockBeamFire extends SuperShockBeamFire;
 var() class<DamageType> DamageTypeHeadShot;
 var() float HeadShotRadius;
 
-// Holds the server's InstaFireRate setting; found on first use.
+// Holds the server's InstaFireRate and bSSRPassThrough settings; found on first use.
 var UTComp_ServerReplicationInfo RepInfo;
 
+function FindRepInfo()
+{
+    if (RepInfo != None && RepInfo.bDeleteMe)
+        RepInfo = None;
+    if (RepInfo == None && Weapon != None)
+        foreach Weapon.DynamicActors(class'UTComp_ServerReplicationInfo', RepInfo)
+            break;
+}
+
+// Whether the beam goes through the players it hits: the server's
+// bSSRPassThrough setting (on by default, as in UTComp BoM; the stock game
+// stops at the first player)
 simulated function bool AllowMultiHit()
 {
+    FindRepInfo();
+    if (RepInfo != None)
+        return RepInfo.bSSRPassThrough;
     return true;
 }
 
@@ -16,11 +31,7 @@ simulated function bool AllowMultiHit()
 // server and on the shooter's own game, so both use the same rate.
 function float GetInstaFireRate()
 {
-    if (RepInfo != None && RepInfo.bDeleteMe)
-        RepInfo = None;
-    if (RepInfo == None && Weapon != None)
-        foreach Weapon.DynamicActors(class'UTComp_ServerReplicationInfo', RepInfo)
-            break;
+    FindRepInfo();
     if (RepInfo != None && RepInfo.InstaFireRate > 0)
         return RepInfo.InstaFireRate;
     return default.FireRate;

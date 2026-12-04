@@ -63,6 +63,8 @@ var config bool bAllowRestartVoteEvenIfMapVotingIsTurnedOff;
 var config int MaxMultiDodges;
 var config int MinNetSpeed;
 var config int MaxNetSpeed;
+var config float PawnCollisionHistoryLength;
+var config bool bSSRPassThrough;
 var config array<MutUTComp.MapVotePair> VotingGametype;
 var config bool bEnableEnhancedNetCode;
 var config bool bEnableEnhancedNetCodeVoting;
@@ -120,6 +122,8 @@ function SaveFrom(MutUTComp M)
     MaxMultiDodges = M.default.MaxMultiDodges;
     MinNetSpeed = M.default.MinNetSpeed;
     MaxNetSpeed = M.default.MaxNetSpeed;
+    PawnCollisionHistoryLength = M.default.PawnCollisionHistoryLength;
+    bSSRPassThrough = M.default.bSSRPassThrough;
     VotingGametype = M.default.VotingGametype;
     bEnableEnhancedNetCode = M.default.bEnableEnhancedNetCode;
     bEnableEnhancedNetCodeVoting = M.default.bEnableEnhancedNetCodeVoting;
@@ -216,6 +220,10 @@ function ApplyTo(MutUTComp M)
     M.MinNetSpeed = MinNetSpeed;
     M.default.MaxNetSpeed = MaxNetSpeed;
     M.MaxNetSpeed = MaxNetSpeed;
+    M.default.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
+    M.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
+    M.default.bSSRPassThrough = bSSRPassThrough;
+    M.bSSRPassThrough = bSSRPassThrough;
     M.default.VotingGametype = VotingGametype;
     M.VotingGametype = VotingGametype;
     M.default.bEnableEnhancedNetCode = bEnableEnhancedNetCode;
@@ -240,9 +248,13 @@ function ApplyTo(MutUTComp M)
     M.default.VotingGametype = M.VotingGametype;
 }
 
-// InstaFireRate has a default because settings saved by older versions have no
-// InstaFireRate line, and would otherwise be imported as 0.
+// Settings added in UTCompSHOv2 have defaults here, because settings saved by
+// older versions have no line for them, and would otherwise be imported as 0 or
+// False: InstaFireRate 0 would mean the fastest fire rate, a history length of 0
+// would turn the rewind off, and pass-through would be turned off.
 defaultproperties
 {
     InstaFireRate=0.700000
+    PawnCollisionHistoryLength=0.350000
+    bSSRPassThrough=True
 }

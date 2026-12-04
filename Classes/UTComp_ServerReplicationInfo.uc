@@ -41,6 +41,7 @@ var int MinNetSpeed;
 var int MaxNetSpeed;
 
 var float InstaFireRate; // seconds between Instagib rifle (SSR) shots
+var bool bSSRPassThrough; // SSR beams pass through players
 
 
 replication
@@ -54,7 +55,7 @@ replication
         benableDoubleDamage, ServerMaxPlayers, bEnableTimedOvertime,
         MaxPlayersClone, bEnableAdvancedVotingOptions, VotingOptions, LinePRI, bEnableTimedOvertimeVoting,
         bEnableEnhancedNetCodeVoting,bEnableEnhancedNetCode, bEnableWarmupVoting,
-        bAllowRestartVoteEvenIfMapVotingIsTurnedOff, MaxMultiDodges, MinNetSpeed, MaxNetSpeed, InstaFireRate;
+        bAllowRestartVoteEvenIfMapVotingIsTurnedOff, MaxMultiDodges, MinNetSpeed, MaxNetSpeed, InstaFireRate, bSSRPassThrough;
 }
 
 defaultproperties
@@ -75,4 +76,5 @@ defaultproperties
 	bEnableGametypeVoting=True
 	bEnableDoubleDamageVoting=True
 	ServerMaxPlayers=10
+	bSSRPassThrough=True
 }
