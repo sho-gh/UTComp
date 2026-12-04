@@ -2721,6 +2721,32 @@ function UpdateRotation(float DeltaTime, float maxPitch)
     }
 }
 
+// The stock code destroys a leaving player's PlayerReplicationInfo but not the
+// UTComp infos linked to it, which stayed on the server and kept a channel open
+// to every client until the map changed. They are destroyed after the stock
+// code has run, so logout code can still read them.
+simulated function Destroyed()
+{
+    local LinkedReplicationInfo LPRI;
+
+    if(Role == ROLE_Authority && PlayerReplicationInfo != None)
+        LPRI = PlayerReplicationInfo.CustomReplicationInfo;
+    Super.Destroyed();
+    DestroyLinkedReplicationInfos(LPRI);
+}
+
+static function DestroyLinkedReplicationInfos(LinkedReplicationInfo LPRI)
+{
+    local LinkedReplicationInfo Next;
+
+    while(LPRI != None)
+    {
+        Next = LPRI.NextReplicationInfo;
+        LPRI.Destroy();
+        LPRI = Next;
+    }
+}
+
 defaultproperties
 {
 	UTCompMenuClass="UTCompvBoM.UTComp_Menu_OpenedMenu"

@@ -88,9 +88,8 @@ var string origcontroller;
 var class<PlayerController> origcclass;
 
 var float StampArray[256];
-var float counter;
+var int counter; // server ticks; a float stopped counting after 2^24 ticks (about 2.8 days at 70 ticks a second), which stopped the netcode
 var controller countercontroller;
-var pawn counterpawn;
 
 var string FriendlyVersionPrefix;
 var string FriendlyVersionNumber;
@@ -481,25 +480,32 @@ simulated function Tick(float DeltaTime)
     }
 }
 
+// Sends the tick count to clients in the rotation of the timestamp pawn, and
+// creates the timestamp controller and pawn whenever they are missing
 function SetPawnStamp()
 {
-   local rotator R;
-   local int i;
+    local rotator R;
+    local int i;
+    local Pawn P;
 
-   if(counterpawn==none)
-   {
-       if(countercontroller==none)
-           countercontroller = spawn(class'TimeStamp_Controller');
-       if(countercontroller.pawn!=None)
-           counterpawn=countercontroller.pawn;
-       return;
-   }
+    if(countercontroller == None || countercontroller.bDeleteMe)
+        countercontroller = spawn(class'TimeStamp_Controller');
+    if(countercontroller == None)
+        return;
 
-   R.Yaw = (counter%256)*256;
-   i=counter/256;
-   R.Pitch = i*256;
+    if(countercontroller.Pawn == None || countercontroller.Pawn.bDeleteMe)
+    {
+        P = spawn(countercontroller.PawnClass);
+        if(P == None)
+            return;
+        countercontroller.Possess(P);
+    }
 
-   counterpawn.SetRotation(R);
+    R.Yaw = (counter%256)*256;
+    i=counter/256;
+    R.Pitch = i*256;
+
+    countercontroller.Pawn.SetRotation(R);
 }
 
 simulated function float GetStamp(int stamp)

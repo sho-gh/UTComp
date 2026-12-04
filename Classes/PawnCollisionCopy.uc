@@ -305,29 +305,38 @@ function AddHistory()
 
     XPoint.InVal = M.ClientTimeStamp;
     XPoint.OutVal = CopiedPawn.Location.X;
-    LocCurveX.Points.Insert(LocCurveX.Points.Length,1);
+    LocCurveX.Points.Length = LocCurveX.Points.Length + 1;
     LocCurveX.Points[LocCurveX.Points.Length-1]=XPoint;
 
     YPoint.InVal = M.ClientTimeStamp;
     YPoint.OutVal = CopiedPawn.Location.Y;
-    LocCurveY.Points.Insert(LocCurveY.Points.Length,1);
+    LocCurveY.Points.Length = LocCurveY.Points.Length + 1;
     LocCurveY.Points[LocCurveY.Points.Length-1]=YPoint;
 
     ZPoint.InVal = M.ClientTimeStamp;
     ZPoint.OutVal = CopiedPawn.Location.Z;
-    LocCurveZ.Points.Insert(LocCurveZ.Points.Length,1);
+    LocCurveZ.Points.Length = LocCurveZ.Points.Length + 1;
     LocCurveZ.Points[LocCurveZ.Points.Length-1]=ZPoint;
 }
 
+// Drops the samples older than MaxHistoryLength, in one Remove per array
 function RemoveOutdatedHistory()
 {
-    while(PawnHistory.Length > 0 && PawnHistory[0].TimeStamp + MaxHistoryLength < M.ClientTimeStamp )
-       PawnHistory.Remove(0,1);
-    while(LocCurveX.Points.Length > 0 &&  LocCurveX.Points[0].InVal + MaxHistoryLength < M.ClientTimeStamp)
+    local int NumToRemove;
+
+    while(NumToRemove < PawnHistory.Length && PawnHistory[NumToRemove].TimeStamp + MaxHistoryLength < M.ClientTimeStamp)
+        NumToRemove++;
+    if(NumToRemove > 0)
+        PawnHistory.Remove(0, NumToRemove);
+
+    NumToRemove = 0;
+    while(NumToRemove < LocCurveX.Points.Length && LocCurveX.Points[NumToRemove].InVal + MaxHistoryLength < M.ClientTimeStamp)
+        NumToRemove++;
+    if(NumToRemove > 0)
     {
-        LocCurveX.Points.Remove(0,1);
-        LocCurveY.Points.Remove(0,1);
-        LocCurveZ.Points.Remove(0,1);
+        LocCurveX.Points.Remove(0, NumToRemove);
+        LocCurveY.Points.Remove(0, NumToRemove);
+        LocCurveZ.Points.Remove(0, NumToRemove);
     }
 }
 
