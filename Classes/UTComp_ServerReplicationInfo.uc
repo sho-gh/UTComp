@@ -78,5 +78,4 @@ defaultproperties
 	bEnableDoubleDamageVoting=True
 	ServerMaxPlayers=10
 	bSSRPassThrough=True
-	SlopeClearance=0.100000
 }
