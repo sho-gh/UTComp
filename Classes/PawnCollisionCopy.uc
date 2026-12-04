@@ -59,7 +59,7 @@ function SetPawn(Pawn Other)
         foreach DynamicActors(class'MutUTComp', M)
             break;
     if(M!=None)
-        MaxHistoryLength = FClamp(M.PawnCollisionHistoryLength, 0.0, 1.0);
+        MaxHistoryLength = FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0); // see MutUTComp
     CrouchHeight=CopiedPawn.CrouchHeight;
     CrouchRadius=CopiedPawn.CrouchRadius;
     bUseCylinderCollision = CopiedPawn.bUseCylinderCollision;

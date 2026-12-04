@@ -37,7 +37,8 @@ function bool IsHeadShotHit(Pawn P, vector PawnHitLocation, vector X)
 // Follows a pass-through beam beyond FirstHit, with the collision copies rewound by
 // RewindDT (the rewind the first hit was found at), and collects what it hits. Each
 // player's copy is switched off once the beam has gone through it. The beam stops at
-// the first thing that isn't a player; BeamEnd and BeamEndNormal say where.
+// the first thing that isn't a player, or at a pawn the netcode doesn't rewind;
+// BeamEnd and BeamEndNormal say where.
 // The stock TracePart did this after the rewind was undone, so the players behind
 // the first were hit where they are now, not where the shooter saw them.
 function TracePassThrough(vector Start, vector End, Pawn FirstHit, float RewindDT,
@@ -57,6 +58,15 @@ function TracePassThrough(vector Start, vector End, Pawn FirstHit, float RewindD
 
     for (n = 0; n < MAX_PASS_THROUGH_HITS; n++)
     {
+        // A pawn the netcode doesn't rewind (an empty vehicle, a turret) is hit
+        // itself, not through a copy, and a trace from its surface would hit it
+        // again: the beam stops there
+        if (!class'MutUTComp'.static.IsPredicted(LastHit))
+        {
+            BeamEnd = Start;
+            return;
+        }
+
         // Don't hit the copy of the player the beam has just gone through
         for (PCC = NewNet_SuperShockRifle(Weapon).M.PCC; PCC != None; PCC = PCC.Next)
             if (PCC.CopiedPawn == LastHit)
@@ -64,7 +74,12 @@ function TracePassThrough(vector Start, vector End, Pawn FirstHit, float RewindD
 
         Other = DoTimeTravelTrace(HL, HN, End, Start);
         if (Other == None)
-            return; // nothing more within the beam's range
+        {
+            // Nothing more within the beam's range: it is drawn to its full length
+            BeamEnd = End;
+            BeamEndNormal = vect(0,0,0);
+            return;
+        }
 
         if (Other.IsA('PawnCollisionCopy'))
         {

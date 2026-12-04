@@ -102,6 +102,9 @@ var transient float PitchFraction, YawFraction;
 // The server's measured ping for this player, in ms, sent to them while they drive (see ServerUpdatePing).
 var int VehiclePingMS;
 
+// When each of the stock LastBroadcastString lines was sent (see AllowTextMessage)
+var float LastBroadcastStringTime[4];
+
 replication
 {
     reliable if (bNetDirty && Role == ROLE_Authority)
@@ -218,6 +221,15 @@ ignores SeePlayer, HearNoise, Bump;
             ServerUpdatePing(1000 * ExactPing);
         }
         Super.PlayerMove(DeltaTime);
+    }
+
+    // A measurement that arrived just before leaving the vehicle would otherwise be
+    // shown at the next vehicle entry
+    function EndState()
+    {
+        if (Role < ROLE_Authority)
+            VehiclePingMS = 0;
+        Super.EndState();
     }
 }
 
@@ -2106,20 +2118,23 @@ function bool AllowTextMessage(string Msg)
     if ( (Level.Pauser == none) && (Level.TimeSeconds - LastBroadcastTime < 0.66) )
         return false;
 
-    // lower frequency if same text
-    if ( Level.TimeSeconds - LastBroadcastTime < 5 )
-    {
-        Msg = Left(Msg,Clamp(len(Msg) - 4, 8, 64));
-        for ( k=0; k<4; k++ )
-            if ( LastBroadcastString[k] ~= Msg )
-                return false;
-    }
-    for ( k=3; k>0; k-- )
-        LastBroadcastString[k] = LastBroadcastString[k-1];
+    // The same text again within 5 seconds of when it was sent is blocked. The stock
+    // 3369 code never stored the lines, so that check never matched; 3374-RC3 stores
+    // them but compares all four whenever the last message was under 5 s old, which
+    // can block a line sent long before. Here each line keeps its own time, and lines
+    // are shortened the same way before they are compared and stored.
+    Msg = Left(Msg,Clamp(len(Msg) - 4, 8, 64));
+    for ( k=0; k<4; k++ )
+        if ( (Level.TimeSeconds - LastBroadcastStringTime[k] < 5) && (LastBroadcastString[k] ~= Msg) )
+            return false;
 
-    // Remember this message, so the same text again within 5 seconds is blocked. The
-    // stock 3369 code never stored it, so that check never matched (fixed in 3374-RC3).
+    for ( k=3; k>0; k-- )
+    {
+        LastBroadcastString[k] = LastBroadcastString[k-1];
+        LastBroadcastStringTime[k] = LastBroadcastStringTime[k-1];
+    }
     LastBroadcastString[0] = Msg;
+    LastBroadcastStringTime[0] = Level.TimeSeconds;
     LastBroadcastTime = Level.TimeSeconds;
     return true;
 }
@@ -2831,23 +2846,36 @@ function UpdateRotation(float DeltaTime, float maxPitch)
 // code has run, so logout code can still read them.
 simulated function Destroyed()
 {
-    local LinkedReplicationInfo LPRI;
+    local PlayerReplicationInfo PRI;
 
-    if(Role == ROLE_Authority && PlayerReplicationInfo != None)
-        LPRI = PlayerReplicationInfo.CustomReplicationInfo;
+    if(Role == ROLE_Authority)
+        PRI = PlayerReplicationInfo;
     Super.Destroyed();
-    DestroyLinkedReplicationInfos(LPRI);
+    DestroyUTCompReplicationInfos(PRI);
 }
 
-static function DestroyLinkedReplicationInfos(LinkedReplicationInfo LPRI)
+// Destroys UTComp's own infos (UTComp_PRI, NewNet_PRI) in PRI's chain and links the
+// rest around them. Other mods' infos are theirs to keep or destroy.
+static function DestroyUTCompReplicationInfos(PlayerReplicationInfo PRI)
 {
-    local LinkedReplicationInfo Next;
+    local LinkedReplicationInfo L, Prev, Next;
 
-    while(LPRI != None)
+    if(PRI == None)
+        return;
+
+    for(L = PRI.CustomReplicationInfo; L != None; L = Next)
     {
-        Next = LPRI.NextReplicationInfo;
-        LPRI.Destroy();
-        LPRI = Next;
+        Next = L.NextReplicationInfo;
+        if(UTComp_PRI(L) != None || NewNet_PRI(L) != None)
+        {
+            if(Prev == None)
+                PRI.CustomReplicationInfo = Next;
+            else
+                Prev.NextReplicationInfo = Next;
+            L.Destroy();
+        }
+        else
+            Prev = L;
     }
 }
 

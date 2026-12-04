@@ -54,7 +54,9 @@ var config int MaxNetSpeed;
 
 // Seconds of position history the server keeps per player for the enhanced
 // netcode's rewind. Shooters with more ping than this are only compensated up to
-// it. 0 to 1.0. (Same name as WSUTComp's setting.)
+// it. 0.3 to 1.0: projectiles are moved ahead up to 0.275 s (MAX_PROJECTILE_FUDGE)
+// and are checked against the history for that long. (Same name as WSUTComp's
+// setting.)
 var config float PawnCollisionHistoryLength;
 // Whether Instagib rifle (SSR) beams pass through players and hit the ones behind
 var config bool bSSRPassThrough;
@@ -98,7 +100,10 @@ var string origcontroller;
 var class<PlayerController> origcclass;
 
 var float StampArray[256];
-var int counter; // server ticks; a float stopped counting after 2^24 ticks (about 2.8 days at 70 ticks a second), which stopped the netcode
+// Server ticks. A float stopped counting after 2^24 ticks (about 2.8 days at 70 ticks a
+// second), which stopped the netcode. It is split with & and >>: UnrealScript's % only
+// takes floats, so counter%256 had the same limit.
+var int counter;
 var controller countercontroller;
 
 var string FriendlyVersionPrefix;
@@ -143,6 +148,8 @@ var PawnCollisionCopy PCC;
 var TimeStamp StampInfo;
 
 var float AverDT;
+// Seconds of play on this map. A float, like the engine's own clock (Level.TimeSeconds):
+// both lose precision after about 3 days on one map, until the map changes.
 var float ClientTimeStamp;
 
 var array<float> DeltaHistory;
@@ -457,7 +464,7 @@ simulated function Tick(float DeltaTime)
 
             ClientTimeStamp+=DeltaTime;
             counter+=1;
-            StampArray[counter%256] = ClientTimeStamp;
+            StampArray[counter & 255] = ClientTimeStamp;
             AverDT = (9.0*AverDT + DeltaTime) * 0.1;
             SetPawnStamp();
             if(ClientTimeStamp > LastReplicatedAverDT + AVERDT_SEND_PERIOD)
@@ -511,8 +518,8 @@ function SetPawnStamp()
         countercontroller.Possess(P);
     }
 
-    R.Yaw = (counter%256)*256;
-    i=counter/256;
+    R.Yaw = (counter & 255)*256;
+    i = (counter >> 8) & 255;
     R.Pitch = i*256;
 
     countercontroller.Pawn.SetRotation(R);
@@ -1105,7 +1112,7 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "MaxNetSpeed", "Maximum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
     PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
     PlayInfo.AddSetting("UTComp Settings", "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.0:1.0",);
+    PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.3:1.0",);
     PlayInfo.AddSetting("UTComp Settings", "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
     PlayInfo.AddSetting("UTComp Settings", "NetMoveDelta", "Seconds between player move updates (0 = off, 0.011 = 3374 rate)",255, 1, "Text","8;0.0:0.05",);
 
@@ -1147,9 +1154,9 @@ static event string GetDescriptionText(string PropName)
         case "WarmupTime": return "Time for warmup. Set this to 0 for unlimited, otherwise it is the time in seconds.";
         case "MinNetSpeed": return "Minimum NetSpeed for clients on this server";
         case "MaxNetSpeed": return "Maximum NetSpeed for clients on this server";
-        case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Applies from the next map.";
-        case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Applies from the next map.";
-        case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0 to 1.0. Applies from the next map.";
+        case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Needs enhanced netcode: without it, players' own games keep the stock 1.1. Applies from the next map.";
+        case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Needs enhanced netcode or weapon stats on. Applies from the next map.";
+        case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0.3 to 1.0 (projectiles are moved ahead up to 0.275 s and need that much history). Applies from the next map.";
         case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0 (the default) turns it off; 0.1 is the usual value (WSUTComp's default); up to 1.0. Applies from the next map.";
         case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0 (the default) keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. 0.011 is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
     }

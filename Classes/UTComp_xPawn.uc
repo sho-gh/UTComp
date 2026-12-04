@@ -1073,12 +1073,15 @@ event HitWall(vector HitNormal, actor Wall)
         i++;
     if (A == SlopeHelper)
         SlopeNormal += HitNormal;
-    else
+    else if (PendingTouch == None)
     {
         SlopeNormal = HitNormal;
-        SlopeHelper.PendingTouch = PendingTouch;
+        SlopeHelper.PendingTouch = None;
         PendingTouch = SlopeHelper;
     }
+    // Otherwise another actor (a teleporter, a jump pad) waits for the end of this
+    // step. Going in front of it would hold it back for as long as the pawn keeps
+    // hitting walls in the air, so this step goes without the clearance.
 }
 
 // MoveActor stops 2 uu short along the move, so a slide leaves a gap of about

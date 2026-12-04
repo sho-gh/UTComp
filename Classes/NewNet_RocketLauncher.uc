@@ -78,7 +78,10 @@ function ServerStartFire(byte Mode)
     if(bNewNetDelayed && Mode == DelayedMode && !FireMode[Mode].bServerDelayStartFire)
     {
         bNewNetDelayed = false;
-        PingDT = FMin(PingDT + M.ClientTimeStamp - DelayStamp, MAX_PROJECTILE_FUDGE);
+        // Only a primary rocket leaves now. Alt-fire only starts loading here; its
+        // rockets leave on release, which isn't held back, so they need no more.
+        if(Mode == 0)
+            PingDT = FMin(PingDT + M.ClientTimeStamp - DelayStamp, MAX_PROJECTILE_FUDGE);
     }
 }
 

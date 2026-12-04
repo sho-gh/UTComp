@@ -48,6 +48,8 @@ function DoFireEffect()
         else
             StartTrace = Instigator.Location + Instigator.EyePosition();
         R = SavedRot;
+        // Not for its aim: it warns the bot being shot at (InstantWarnTarget)
+        AdjustAim(StartTrace, AimError);
     }
     else
     {

@@ -27,8 +27,10 @@ simulated function bool AllowMultiHit()
 }
 
 // Seconds between shots: the server's InstaFireRate setting, or the default
-// FireRate (0.70) until the setting has reached this game. This runs on the
-// server and on the shooter's own game, so both use the same rate.
+// FireRate (0.70) until the setting has reached this game. With enhanced netcode
+// (NewNet_SuperShockRifle) this runs on the server and on the shooter's own game, so
+// both use the same rate. Without it, only the server's SSR uses this class
+// (MutUTComp.SetupStats), and players' own games keep the stock 1.1.
 function float GetInstaFireRate()
 {
     FindRepInfo();

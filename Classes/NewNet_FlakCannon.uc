@@ -54,11 +54,26 @@ function DisableNet()
 // Forgets the aim and position a client sent for a shot that hasn't fired
 function ClearClientAim()
 {
-    bNewNetDelayed = false;
-    NewNet_FlakFire(FireMode[0]).bUseReplicatedInfo = false;
-    NewNet_FlakFire(FireMode[0]).bUseReplicatedRot = false;
-    NewNet_FlakAltFire(FireMode[1]).bUseReplicatedInfo = false;
-    NewNet_FlakAltFire(FireMode[1]).bUseReplicatedRot = false;
+    ClearModeAim(0);
+    ClearModeAim(1);
+}
+
+// The same for one fire mode. A request for one mode must not clear a shot of the
+// other mode that the server has accepted but not fired yet.
+function ClearModeAim(byte Mode)
+{
+    if(bNewNetDelayed && DelayedMode == Mode)
+        bNewNetDelayed = false;
+    if(Mode == 0)
+    {
+        NewNet_FlakFire(FireMode[0]).bUseReplicatedInfo = false;
+        NewNet_FlakFire(FireMode[0]).bUseReplicatedRot = false;
+    }
+    else
+    {
+        NewNet_FlakAltFire(FireMode[1]).bUseReplicatedInfo = false;
+        NewNet_FlakAltFire(FireMode[1]).bUseReplicatedRot = false;
+    }
 }
 
 // A weapon that changes hands must not fire its new owner's first shot from what
@@ -201,7 +216,7 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float dt, Repli
 
     // Saved before the refire test, so a shot the server holds back keeps them too.
     // The aim is always the client's; its eye position only when it is believable.
-    ClearClientAim();
+    ClearModeAim(Mode);
     if(NewNet_FlakFire(FireMode[Mode])!=None)
     {
         NewNet_FlakFire(FireMode[Mode]).SavedVec.X = V.X;
@@ -238,7 +253,7 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float dt, Repli
 	}
 	else
 	{
-		ClearClientAim();
+		ClearModeAim(Mode);
 		ClientForceAmmoUpdate(Mode, AmmoAmount(Mode));
 	}
 }
@@ -293,7 +308,7 @@ function NewNet_OldServerStartFire(byte Mode, byte ClientTimeStamp, float dt)
         NewNet_FlakAltFire(FireMode[Mode]).bUseEnhancedNetCode = true;
     }
 
-    ClearClientAim();
+    ClearModeAim(Mode);
     ServerStartFire(mode);
 }
 
