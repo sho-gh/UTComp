@@ -82,7 +82,7 @@ function DoClientTrace(Vector Start, Rotator Dir)
     while (true)
     {
         bDoReflect = false;
-        X = Vector(Dir);
+        X = class'NewNet_Aim'.static.AimVector(Dir); // exact, not the 3369 table
         End = Start + tmpTraceRange * X;
         Other = Weapon.Trace(HitLocation, HitNormal, End, Start, true);
 
@@ -191,8 +191,13 @@ function DoFireEffect()
     {
         // the to-hit trace always starts right in front of the eye
         StartTrace = Instigator.Location + Instigator.EyePosition();
-        Aim = AdjustAim(StartTrace, AimError);
-	    R = rotator(vector(Aim) + VRand()*FRand()*Spread);
+        // For a player at this machine's screen, the angle it shows (see NewNet_Aim)
+        Aim = class'NewNet_Aim'.static.ScreenAim(Instigator.Controller, AdjustAim(StartTrace, AimError));
+        // Without spread, exactly the aim: rotator(vector(Aim)) loses up to a unit
+        if (Spread == 0)
+            R = Aim;
+        else
+	        R = rotator(vector(Aim) + VRand()*FRand()*Spread);
     }
     if(Level.NetMode == NM_Client)
         DoClientTrace(StartTrace, R);
@@ -272,7 +277,7 @@ function DoTrace(Vector Start, Rotator Dir)
     while (true)
     {
         bDoReflect = false;
-        X = Vector(Dir);
+        X = class'NewNet_Aim'.static.AimVector(Dir); // exact, not the 3369 table
         End = Start + tmpTraceRange * X;
 
         if(PingDT <=0.0)

@@ -89,6 +89,7 @@ simulated event NewNet_ClientStartFire(int Mode)
     local bool b;
     local actor A;
     local vector HN,HL;
+    local rotator AimRot;
 
     if ( Pawn(Owner).Controller.IsInState('GameEnded') || Pawn(Owner).Controller.IsInState('RoundEnded') )
         return;
@@ -106,8 +107,10 @@ simulated event NewNet_ClientStartFire(int Mode)
              //   Log("This should never execute");
                 return;
             }
-            R.Pitch = Pawn(Owner).Controller.Rotation.Pitch;
-            R.Yaw = Pawn(Owner).Controller.Rotation.Yaw;
+            // The angle this player's screen shows (see NewNet_Aim)
+            AimRot = class'NewNet_Aim'.static.ScreenAim(Pawn(Owner).Controller, Pawn(Owner).Controller.Rotation);
+            R.Pitch = AimRot.Pitch;
+            R.Yaw = AimRot.Yaw;
             STart=Pawn(Owner).Location + Pawn(Owner).EyePosition();
 
             V.X = Start.X;
@@ -123,7 +126,7 @@ simulated event NewNet_ClientStartFire(int Mode)
             NewNet_ShockBeamFire(FireMode[mode]).DoInstantFireEffect();
 
 
-            A = Trace(HN,HL,Start+Vector(Pawn(Owner).Controller.Rotation)*40000.0,Start,true);
+            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*40000.0,Start,true);
             if(A!=None && (A.IsA('xPawn') || A.IsA('Vehicle')))
             {
                     b=true;

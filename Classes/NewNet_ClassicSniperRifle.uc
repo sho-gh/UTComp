@@ -82,6 +82,7 @@ simulated event NewNet_ClientStartFire(int Mode)
     local vector Start, HN, HL;
     local bool b;
     local Actor A;
+    local rotator AimRot;
 
     if ( Pawn(Owner).Controller.IsInState('GameEnded') || Pawn(Owner).Controller.IsInState('RoundEnded') )
         return;
@@ -89,9 +90,11 @@ simulated event NewNet_ClientStartFire(int Mode)
     {
         if (StartFire(Mode))
         {
-            // Send the aim and eye position with every shot, as the Lightning Gun does
-            R.Pitch = Pawn(Owner).Controller.Rotation.Pitch;
-            R.Yaw = Pawn(Owner).Controller.Rotation.Yaw;
+            // Send the aim and eye position with every shot, as the Lightning Gun does.
+            // The aim is the angle this player's screen shows (see NewNet_Aim).
+            AimRot = class'NewNet_Aim'.static.ScreenAim(Pawn(Owner).Controller, Pawn(Owner).Controller.Rotation);
+            R.Pitch = AimRot.Pitch;
+            R.Yaw = AimRot.Yaw;
             Start = Pawn(Owner).Location + Pawn(Owner).EyePosition();
             V.X = Start.X;
             V.Y = Start.Y;
@@ -102,7 +105,7 @@ simulated event NewNet_ClientStartFire(int Mode)
                      break;
 
             // What this client's own shot hits, so the server can check its answer
-            A = Trace(HL,HN,Start+Vector(Pawn(Owner).Controller.Rotation)*40000.0,Start,true);
+            A = Trace(HL,HN,Start+class'NewNet_Aim'.static.AimVector(AimRot)*40000.0,Start,true);
             b = A != None && (A.IsA('xPawn') || A.IsA('Vehicle'));
 
             NewNet_ServerStartFire(Mode, T.TimeStamp, T.dt, R, V, b, A);
