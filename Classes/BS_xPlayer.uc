@@ -335,8 +335,8 @@ event PlayerTick(float deltatime)
         }
     }
 
-    // Multi-dodges are counted in PlayerWalking.ProcessMove: PlayerTick never runs on a
-    // dedicated server for a remote player, so counting them here left the server behind.
+    // Multi-dodges are counted in PlayerWalking.ProcessMove, next to the landing code
+    // that has to agree with the server (see there).
 
     if (Level.NetMode == NM_Client && RepInfo != none) {
         if (Player.CurrentNetSpeed > RepInfo.MaxNetSpeed)
@@ -2608,12 +2608,31 @@ function ClientRestart(Pawn NewPawn)
 
 state PlayerWalking
 {
-    // Multi-dodge counting (fix from WSUTComp V28, 9beef01). ProcessMove runs on both the
-    // client and the server (ServerMove -> MoveAutonomous), and it is where the stock code
-    // starts a dodge, so both sides count the same dodges and land the same way. This
-    // used to be in PlayerTick, which a dedicated server never calls for a remote player:
-    // only the client cleared DoubleClickDir, so the two sides landed at different speeds
-    // and the server corrected the player's position after every dodge landing.
+    // The stock BeginState clears DoubleClickDir (for example after swimming), so the
+    // dodge flag is cleared with it.
+    function BeginState()
+    {
+        bDodgedThisFall = false;
+        Super.BeginState();
+    }
+
+    // Multi-dodge landings (fix from WSUTComp V28, 9beef01). Multi-dodges used to be
+    // counted in PlayerTick, which runs only on the player's own machine. There, using up
+    // a multi-dodge cleared DoubleClickDir, so the player landed at full speed, while the
+    // server, whose DoubleClickDir was still DCLICK_Active, slowed the landing to 0.8 and
+    // then corrected the player's position.
+    //
+    // Now ProcessMove, which runs on both sides and is where the stock code starts a dodge,
+    // remembers the dodge until landing (bDodgedThisFall), so the player's own machine
+    // also slows the landing to 0.8. The server's movement is unchanged: its
+    // DoubleClickDir stays DCLICK_Active until landing, as before, so bDodgedThisFall
+    // gives it the same answer.
+    //
+    // Only the player's own machine (a Viewport) uses up multi-dodges, as before: freeing
+    // DoubleClickDir is what lets its input start the next dodge; the server performs
+    // whatever dodges the player's moves contain. Counting on the server too would also
+    // change its MultiDodgesRemaining, which is replicated, and a late copy could then
+    // overwrite the player's own count in mid-air.
     function ProcessMove(float DeltaTime, vector NewAccel, eDoubleClickDir DoubleClickMove, rotator DeltaRot)
     {
         Super.ProcessMove(DeltaTime, NewAccel, DoubleClickMove, DeltaRot);
@@ -2621,15 +2640,13 @@ state PlayerWalking
         if (DoubleClickDir != DCLICK_Active || UTComp_xPawn(Pawn) == None)
             return;
 
-        // Kept until landing, because using up a multi-dodge clears DoubleClickDir.
         bDodgedThisFall = true;
 
         // Use up a multi-dodge and free DoubleClickDir for the next dodge (refilled in
         // UTComp_xPawn.Landed).
-        if (UTComp_xPawn(Pawn).MultiDodgesRemaining > 0)
+        if (Viewport(Player) != None && UTComp_xPawn(Pawn).MultiDodgesRemaining > 0)
         {
             UTComp_xPawn(Pawn).MultiDodgesRemaining -= 1;
-            ClearDoubleClick();
             DoubleClickDir = DCLICK_None;
         }
     }
