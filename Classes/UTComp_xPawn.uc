@@ -124,7 +124,13 @@ function int NewShieldAbsorb(int dam)
 event Landed(vector HitNormal)
 {
     super.Landed(HitNormal);
-    MultiDodgesRemaining = RepInfo.MaxMultiDodges;
+
+    // RepInfo can still be None on a client early in a map (fix from WSUTComp V28, 1b50547).
+    if (RepInfo == None)
+        foreach DynamicActors(class'UTComp_ServerReplicationInfo', RepInfo)
+            break;
+    if (RepInfo != None)
+        MultiDodgesRemaining = RepInfo.MaxMultiDodges;
 }
 
 simulated function UpdatePrecacheMaterials()

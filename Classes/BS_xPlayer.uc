@@ -102,6 +102,9 @@ var transient float PitchFraction, YawFraction;
 // The server's measured ping for this player, in ms, sent to them while they drive (see ServerUpdatePing).
 var int VehiclePingMS;
 
+// Set when a dodge starts, cleared on landing (see PlayerWalking.ProcessMove).
+var bool bDodgedThisFall;
+
 replication
 {
     reliable if (bNetDirty && Role == ROLE_Authority)
@@ -332,12 +335,8 @@ event PlayerTick(float deltatime)
         }
     }
 
-    if (DoubleClickDir == DCLICK_Active &&
-        UTComp_xPawn(Pawn) != none && UTComp_xPawn(Pawn).MultiDodgesRemaining > 0
-    ) {
-        UTComp_xPawn(Pawn).MultiDodgesRemaining -= 1;
-        DoubleClickDir = DCLICK_None;
-    }
+    // Multi-dodges are counted in PlayerWalking.ProcessMove: PlayerTick never runs on a
+    // dedicated server for a remote player, so counting them here left the server behind.
 
     if (Level.NetMode == NM_Client && RepInfo != none) {
         if (Player.CurrentNetSpeed > RepInfo.MaxNetSpeed)
@@ -2592,18 +2591,67 @@ function ResetNet()
         UTCompPRI.RealKills=0;
 }
 
+// bDodgedThisFall is normally cleared on landing (PlayerWalking.NotifyLanded). Clear it for
+// every new pawn too, so it can't carry over a respawn: on the server (Possess) and on the
+// owning client (ClientRestart).
+function Possess(Pawn aPawn)
+{
+    bDodgedThisFall = false;
+    Super.Possess(aPawn);
+}
+
+function ClientRestart(Pawn NewPawn)
+{
+    bDodgedThisFall = false;
+    Super.ClientRestart(NewPawn);
+}
+
 state PlayerWalking
 {
+    // Multi-dodge counting (fix from WSUTComp V28, 9beef01). ProcessMove runs on both the
+    // client and the server (ServerMove -> MoveAutonomous), and it is where the stock code
+    // starts a dodge, so both sides count the same dodges and land the same way. This
+    // used to be in PlayerTick, which a dedicated server never calls for a remote player:
+    // only the client cleared DoubleClickDir, so the two sides landed at different speeds
+    // and the server corrected the player's position after every dodge landing.
+    function ProcessMove(float DeltaTime, vector NewAccel, eDoubleClickDir DoubleClickMove, rotator DeltaRot)
+    {
+        Super.ProcessMove(DeltaTime, NewAccel, DoubleClickMove, DeltaRot);
+
+        if (DoubleClickDir != DCLICK_Active || UTComp_xPawn(Pawn) == None)
+            return;
+
+        // Kept until landing, because using up a multi-dodge clears DoubleClickDir.
+        bDodgedThisFall = true;
+
+        // Use up a multi-dodge and free DoubleClickDir for the next dodge (refilled in
+        // UTComp_xPawn.Landed).
+        if (UTComp_xPawn(Pawn).MultiDodgesRemaining > 0)
+        {
+            UTComp_xPawn(Pawn).MultiDodgesRemaining -= 1;
+            ClearDoubleClick();
+            DoubleClickDir = DCLICK_None;
+        }
+    }
+
     function bool NotifyLanded(vector HitNormal)
     {
+        local bool bWasDodging;
+
+        // A dodge landing, even if a multi-dodge cleared DoubleClickDir.
+        bWasDodging = (DoubleClickDir == DCLICK_Active) || bDodgedThisFall;
+        bDodgedThisFall = false;
+
         if (DoubleClickDir == DCLICK_Active)
         {
             DoubleClickDir = DCLICK_Done;
             ClearDoubleClick();
-            Pawn.Velocity *= Vect(0.8,0.8,1.0);
         }
         else
             DoubleClickDir = DCLICK_None;
+
+        if (bWasDodging && Pawn != None)
+            Pawn.Velocity *= Vect(0.8,0.8,1.0);
 
         if ( Global.NotifyLanded(HitNormal) )
             return true;
