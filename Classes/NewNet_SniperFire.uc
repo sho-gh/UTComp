@@ -3,7 +3,8 @@
 //-----------------------------------------------------------
 class NewNet_SniperFire extends UTComp_SniperFire;
 
-var bool bUseReplicatedInfo;
+var bool bUseReplicatedInfo; // fire from the eye position the client sent (savedVec)
+var bool bUseReplicatedRot;  // fire along the aim the client sent (savedRot)
 var rotator savedRot;
 var vector savedVec;
 
@@ -174,12 +175,17 @@ function DoFireEffect()
 
     Instigator.MakeNoise(1.0);
 
-    if(bUseReplicatedInfo)
+    if(bUseReplicatedRot)
     {
-        StartTrace=savedVec;
+        // The client's aim is always used; its eye position only if it passed
+        // MutUTComp.IsReasonableFireStart
+        if(bUseReplicatedInfo)
+            StartTrace=savedVec;
+        else
+            StartTrace = Instigator.Location + Instigator.EyePosition();
         R=SavedRot;
         bUseReplicatedInfo=false;
-
+        bUseReplicatedRot=false;
 	}
     else
     {

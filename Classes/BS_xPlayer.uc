@@ -2546,6 +2546,8 @@ function TurnOffNetCode()
                 NewNet_BioRifle(Inv).DisableNet();
             else if(NewNet_ShockRifle(Inv)!=None)
                 NewNet_ShockRifle(Inv).DisableNet();
+            else if(NewNet_SuperShockRifle(Inv)!=None)
+                NewNet_SuperShockRifle(Inv).DisableNet();
             else if(NewNet_MiniGun(Inv)!=None)
                 NewNet_MiniGun(Inv).DisableNet();
             else if(NewNet_LinkGun(Inv)!=None)
