@@ -42,6 +42,7 @@ var int MaxNetSpeed;
 
 var float InstaFireRate; // seconds between Instagib rifle (SSR) shots
 var bool bSSRPassThrough; // SSR beams pass through players
+var float SlopeClearance; // see UTComp_xPawn.ApplySlopeClearance, 0 = off
 
 
 replication
@@ -55,7 +56,7 @@ replication
         benableDoubleDamage, ServerMaxPlayers, bEnableTimedOvertime,
         MaxPlayersClone, bEnableAdvancedVotingOptions, VotingOptions, LinePRI, bEnableTimedOvertimeVoting,
         bEnableEnhancedNetCodeVoting,bEnableEnhancedNetCode, bEnableWarmupVoting,
-        bAllowRestartVoteEvenIfMapVotingIsTurnedOff, MaxMultiDodges, MinNetSpeed, MaxNetSpeed, InstaFireRate, bSSRPassThrough;
+        bAllowRestartVoteEvenIfMapVotingIsTurnedOff, MaxMultiDodges, MinNetSpeed, MaxNetSpeed, InstaFireRate, bSSRPassThrough, SlopeClearance;
 }
 
 defaultproperties
@@ -77,4 +78,5 @@ defaultproperties
 	bEnableDoubleDamageVoting=True
 	ServerMaxPlayers=10
 	bSSRPassThrough=True
+	SlopeClearance=0.100000
 }

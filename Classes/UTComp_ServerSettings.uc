@@ -65,6 +65,7 @@ var config int MinNetSpeed;
 var config int MaxNetSpeed;
 var config float PawnCollisionHistoryLength;
 var config bool bSSRPassThrough;
+var config float SlopeClearance;
 var config array<MutUTComp.MapVotePair> VotingGametype;
 var config bool bEnableEnhancedNetCode;
 var config bool bEnableEnhancedNetCodeVoting;
@@ -124,6 +125,7 @@ function SaveFrom(MutUTComp M)
     MaxNetSpeed = M.default.MaxNetSpeed;
     PawnCollisionHistoryLength = M.default.PawnCollisionHistoryLength;
     bSSRPassThrough = M.default.bSSRPassThrough;
+    SlopeClearance = M.default.SlopeClearance;
     VotingGametype = M.default.VotingGametype;
     bEnableEnhancedNetCode = M.default.bEnableEnhancedNetCode;
     bEnableEnhancedNetCodeVoting = M.default.bEnableEnhancedNetCodeVoting;
@@ -224,6 +226,8 @@ function ApplyTo(MutUTComp M)
     M.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
     M.default.bSSRPassThrough = bSSRPassThrough;
     M.bSSRPassThrough = bSSRPassThrough;
+    M.default.SlopeClearance = SlopeClearance;
+    M.SlopeClearance = SlopeClearance;
     M.default.VotingGametype = VotingGametype;
     M.VotingGametype = VotingGametype;
     M.default.bEnableEnhancedNetCode = bEnableEnhancedNetCode;
@@ -251,10 +255,12 @@ function ApplyTo(MutUTComp M)
 // Settings added in UTCompSHOv2 have defaults here, because settings saved by
 // older versions have no line for them, and would otherwise be imported as 0 or
 // False: InstaFireRate 0 would mean the fastest fire rate, a history length of 0
-// would turn the rewind off, and pass-through would be turned off.
+// would turn the rewind off, and pass-through and the slope clearance would be
+// turned off.
 defaultproperties
 {
     InstaFireRate=0.700000
     PawnCollisionHistoryLength=0.350000
     bSSRPassThrough=True
+    SlopeClearance=0.100000
 }

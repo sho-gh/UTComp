@@ -58,6 +58,10 @@ var config int MaxNetSpeed;
 var config float PawnCollisionHistoryLength;
 // Whether Instagib rifle (SSR) beams pass through players and hit the ones behind
 var config bool bSSRPassThrough;
+// Gap, in units, kept between a falling player and a steep slope they slide on, so
+// high FPS can't sink them into it (see UTComp_xPawn.ApplySlopeClearance). 0 = off,
+// up to 1.0. (Same name as WSUTComp's setting.)
+var config float SlopeClearance;
 
 // False in a new version's (new package's) section, which makes
 // ImportServerSettings() copy the settings saved by the previous version.
@@ -555,6 +559,7 @@ function SpawnReplicationClass()
     RepInfo.bEnableEnhancedNetcodeVoting=bEnableEnhancedNetcodeVoting;
     RepInfo.InstaFireRate = FClamp(InstaFireRate, 0.2, 2.0);
     RepInfo.bSSRPassThrough = bSSRPassThrough;
+    RepInfo.SlopeClearance = FClamp(SlopeClearance, 0.0, 1.0);
     RepInfo.MaxMultiDodges = MaxMultiDodges;
     RepInfo.MinNetSpeed = MinNetSpeed;
     RepInfo.MaxNetSpeed = MaxNetSpeed;
@@ -1094,6 +1099,7 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
     PlayInfo.AddSetting("UTComp Settings", "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.0:1.0",);
+    PlayInfo.AddSetting("UTComp Settings", "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
 
     PlayInfo.AddSetting("UTComp Settings", "bEnableVoting", "Enable Voting", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
@@ -1136,6 +1142,7 @@ static event string GetDescriptionText(string PropName)
         case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Applies from the next map.";
         case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Applies from the next map.";
         case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0 to 1.0. Applies from the next map.";
+        case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0.1 is the default; 0 turns it off; up to 1.0. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }
@@ -1227,6 +1234,7 @@ defaultproperties
 	InstaFireRate=0.700000
 	PawnCollisionHistoryLength=0.350000
 	bSSRPassThrough=True
+	SlopeClearance=0.100000
 	VotingGametype(0)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=0?Mutator=XWeapons.MutNoSuperWeapon,XGame.MutNoAdrenaline?weaponstay=false?DoubleDamage=false?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="1v1")
 	VotingGametype(1)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=50?weaponstay=True?DoubleDamage=True?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="FFA")
 	VotingGametype(2)=(GametypeOptions="?game=XGame.xTeamGame?timelimit=20?goalscore=0?minplayers=0?Mutator=XWeapons.MutNoSuperWeapon?FriendlyfireScale=1.00?weaponstay=False?DoubleDamage=True?GrenadesOnSpawn=1?TimedOverTimeLength=5",GametypeName="Team Deathmatch")
