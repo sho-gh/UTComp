@@ -87,12 +87,16 @@ function String GetTitleString()
     else if ( (GRI != None) && (GRI.BotDifficulty >= 0) )
         titlestring = SkillLevel[Clamp( GRI.BotDifficulty,0,7)];
 
+    if (GRI == None)
+        return titlestring$MapName$Level.Title;
     return titlestring@GRI.GameName$MapName$Level.Title;
 }
 function String GetDefaultScoreInfoString()
 {
     local String ScoreInfoString;
 
+    if ( GRI == None )
+        return "";
     if ( GRI.MaxLives != 0 )
         ScoreInfoString = MaxLives@GRI.MaxLives;
     else if ( GRI.GoalScore != 0 )
@@ -192,6 +196,10 @@ simulated event UpdateScoreBoard(Canvas C)
     local int i, BluePlayerCount, RedPlayerCount, RedOwnerOffset, BlueOwnerOffset, maxTiles, numspecs, j;
     local float MyScale;
     local bool bOwnerDrawn;
+
+    // Nothing to show before the game info arrives (while joining)
+    if (GRI == None)
+        return;
         // Fonts
     MainFont     = HUDClass.static.GetMediumFontFor(C);
     NotReducedFont  = GetSmallerFontFor (C,TmpFontSize);

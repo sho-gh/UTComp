@@ -224,6 +224,10 @@ simulated event UpdateScoreBoard(Canvas Canvas)
 	local font MainFont;
     local int numSpecs;
 
+	// Nothing to show before the game info arrives (while joining)
+	if (GRI == None)
+		return;
+
 	OwnerPRI = PlayerController(Owner).PlayerReplicationInfo;
 	RedOwnerOffset = -1;
 	BlueOwnerOffset = -1;
