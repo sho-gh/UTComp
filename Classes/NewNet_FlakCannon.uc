@@ -91,6 +91,9 @@ simulated function BringUp(optional Weapon PrevWeapon)
 // From WSUTComp (Calypto), GPLv3.
 function ServerStartFire(byte Mode)
 {
+    local float DueTime;
+
+    DueTime = FireMode[Mode].NextFireTime;
     Super.ServerStartFire(Mode);
 
     if(bNewNetDelayed && Mode == DelayedMode && !FireMode[Mode].bServerDelayStartFire)
@@ -100,7 +103,20 @@ function ServerStartFire(byte Mode)
             NewNet_FlakFire(FireMode[Mode]).PingDT = FMin(NewNet_FlakFire(FireMode[Mode]).PingDT + M.ClientTimeStamp - DelayStamp, MAX_PROJECTILE_FUDGE_ALT);
         else if(NewNet_FlakAltFire(FireMode[Mode])!=None)
             NewNet_FlakAltFire(FireMode[Mode]).PingDT = FMin(NewNet_FlakAltFire(FireMode[Mode]).PingDT + M.ClientTimeStamp - DelayStamp, MAX_PROJECTILE_FUDGE);
+
+        // StartFire moved the refire time to this tick. Keep the time the shot was
+        // due, as a held stock weapon does, so a held-back shot doesn't push every
+        // later shot back by up to a tick.
+        if(FireMode[Mode].NextFireTime <= Level.TimeSeconds && DueTime <= Level.TimeSeconds)
+            FireMode[Mode].NextFireTime = DueTime;
     }
+}
+
+// The client's last frame time, see NewNet_ClientStartFire
+simulated function WeaponTick(float dt)
+{
+    lastDT = dt;
+    Super.WeaponTick(dt);
 }
 
 //// client only ////
@@ -118,13 +134,23 @@ simulated event NewNet_ClientStartFire(int Mode)
     local ReplicatedVector V;
     local vector Start;
     local float stamp;
+    local float DueTime;
 
     if ( Pawn(Owner).Controller.IsInState('GameEnded') || Pawn(Owner).Controller.IsInState('RoundEnded') )
         return;
     if (Role < ROLE_Authority)
     {
+        DueTime = FireMode[Mode].NextFireTime;
         if (AltReadyToFire(Mode) && StartFire(Mode) )
         {
+            // Each shot stops the mode (the fire classes' PlayFiring), and holding fire
+            // starts it again in the first frame the next shot is due. StartFire moves
+            // the refire time to that frame; keep the time it was due instead, as a
+            // held stock weapon does. A later start (a new click) keeps StartFire's time.
+            if(FireMode[Mode].NextFireTime <= Level.TimeSeconds
+                && DueTime <= Level.TimeSeconds && Level.TimeSeconds - DueTime <= lastDT)
+                FireMode[Mode].NextFireTime = DueTime;
+
             if(!ReadyToFire(Mode))
             {
                 if(T==None)
@@ -158,16 +184,17 @@ simulated event NewNet_ClientStartFire(int Mode)
     }
 }
 
+// Whether the client can start a shot of this mode now. Besides ReadyToFire, it waits
+// until the other mode's refire time has passed: StartFire would accept the start
+// but fire it at that time, and the start must reach the server with the aim of the
+// moment the shot fires (otherwise it went as NewNet_OldServerStartFire, without
+// aim, and a held alt-fire after a primary shot kept the server's aim).
+// The old 0.015 s margin is gone: it made every NewNet shot 15 ms late, since each
+// shot restarts. A start that reaches the server early is held back there and keeps
+// its aim and timing (ServerStartFire).
 simulated function bool AltReadyToFire(int Mode)
 {
     local int alt;
-    local float f;
-
-    //There is a very slight descynchronization error on the server
-    // with weapons due to differing deltatimes which accrues to a pretty big
-    // error if people just hold down the button...
-    // This will never cause the weapon to actually fire slower
-    f = 0.015;
 
     if(!ReadyToFire(Mode))
         return false;
@@ -177,9 +204,8 @@ simulated function bool AltReadyToFire(int Mode)
     else
         alt = 0;
 
-    if ( ((FireMode[alt] != FireMode[Mode]) && FireMode[alt].bModeExclusive && FireMode[alt].bIsFiring)
-		|| !FireMode[Mode].AllowFire()
-		|| (FireMode[Mode].NextFireTime > Level.TimeSeconds + FireMode[Mode].PreFireTime - f) )
+    if ( FireMode[alt].bModeExclusive
+        && FireMode[alt].NextFireTime > Level.TimeSeconds + FireMode[Mode].PreFireTime )
     {
         return false;
     }
