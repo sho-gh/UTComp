@@ -61,14 +61,15 @@ var config float PawnCollisionHistoryLength;
 // Whether Instagib rifle (SSR) beams pass through players and hit the ones behind
 var config bool bSSRPassThrough;
 // Gap, in units, kept between a falling player and a steep slope they slide on, so
-// high FPS can't sink them into it (see UTComp_xPawn.ApplySlopeClearance). 0 = off
-// (the default, until it has been tested with multi-dodge), up to 1.0; WSUTComp's
-// default is 0.1. (Same name as WSUTComp's setting.)
+// high FPS can't sink them into it (see UTComp_xPawn.ApplySlopeClearance). 0 = off,
+// up to 1.0; 0.1 is the default, as in WSUTComp (tested with multi-dodge). (Same
+// name as WSUTComp's setting.)
 var config float SlopeClearance;
 // Shortest time, in seconds, between two move updates a player sends to the server
-// (see BS_xPlayer.MoveUpdateDelta). 0 = off (the default): the stock 3369 rule, which
-// halves the rate above 10 players. 0.011 is 3374-RC3's rule (about 90 a second at
-// any player count). Same name as WSUTComp's setting, but 0 means off here.
+// (see BS_xPlayer.MoveUpdateDelta). 0.011 (the default) is 3374-RC3's rule, about 90
+// a second at any player count, as in WSUTComp. 0 = off: the stock 3369 rule, which
+// halves the rate above 10 players. Same name as WSUTComp's setting, but 0 means off
+// here.
 var config float NetMoveDelta;
 
 // False in a new version's (new package's) section, which makes
@@ -1157,8 +1158,8 @@ static event string GetDescriptionText(string PropName)
         case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Needs enhanced netcode: without it, players' own games keep the stock 1.1. Applies from the next map.";
         case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Needs enhanced netcode or weapon stats on. Applies from the next map.";
         case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0.3 to 1.0 (projectiles are moved ahead up to 0.275 s and need that much history). Applies from the next map.";
-        case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0 (the default) turns it off; 0.1 is the usual value (WSUTComp's default); up to 1.0. Applies from the next map.";
-        case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0 (the default) keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. 0.011 is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
+        case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0.1 is the default (as in WSUTComp); 0 turns it off; up to 1.0. Applies from the next map.";
+        case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0.011 (the default) is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). 0 keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }
@@ -1250,8 +1251,8 @@ defaultproperties
 	InstaFireRate=0.700000
 	PawnCollisionHistoryLength=0.350000
 	bSSRPassThrough=True
-	SlopeClearance=0.000000
-	NetMoveDelta=0.000000
+	SlopeClearance=0.100000
+	NetMoveDelta=0.011000
 	VotingGametype(0)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=0?Mutator=XWeapons.MutNoSuperWeapon,XGame.MutNoAdrenaline?weaponstay=false?DoubleDamage=false?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="1v1")
 	VotingGametype(1)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=50?weaponstay=True?DoubleDamage=True?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="FFA")
 	VotingGametype(2)=(GametypeOptions="?game=XGame.xTeamGame?timelimit=20?goalscore=0?minplayers=0?Mutator=XWeapons.MutNoSuperWeapon?FriendlyfireScale=1.00?weaponstay=False?DoubleDamage=True?GrenadesOnSpawn=1?TimedOverTimeLength=5",GametypeName="Team Deathmatch")

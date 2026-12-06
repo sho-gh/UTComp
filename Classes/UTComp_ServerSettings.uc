@@ -259,11 +259,13 @@ function ApplyTo(MutUTComp M)
 // Settings added in UTCompSHOv2 have defaults here, because settings saved by
 // older versions have no line for them, and would otherwise be imported as 0 or
 // False: InstaFireRate 0 would mean the fastest fire rate, a history length of 0
-// would turn the rewind off, and pass-through would be turned off. (SlopeClearance
-// and NetMoveDelta start at 0, off, so they need no line here.)
+// would turn the rewind off, and pass-through, the slope clearance and the 3374 move
+// rate would be turned off.
 defaultproperties
 {
     InstaFireRate=0.700000
     PawnCollisionHistoryLength=0.350000
     bSSRPassThrough=True
+    SlopeClearance=0.100000
+    NetMoveDelta=0.011000
 }
