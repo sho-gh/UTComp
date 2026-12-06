@@ -240,7 +240,11 @@ function SavedMove GetFreeMoveEx() {
             i++;
             if ( i > MaxSavedMoves )
             {
-                if (Level.TimeSeconds > LastSavedMovesWarning + SavedMovesWarningInterval)
+                // Warn only during play. After the match or round ends, or without a
+                // pawn, the server stops confirming moves, so the list always fills up
+                // and dropping it does no harm.
+                if (Level.TimeSeconds > LastSavedMovesWarning + SavedMovesWarningInterval
+                    && Pawn != None && !IsInState('GameEnded') && !IsInState('RoundEnded'))
                 {
                     log("Exceeded max saved moves ("$MaxSavedMoves$"), consider increasing", Class.Name);
                     LastSavedMovesWarning = Level.TimeSeconds;

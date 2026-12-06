@@ -375,7 +375,8 @@ simulated function DrawUTCompCrosshair (Canvas C)
     OldW = C.ColorModulate.W;
     C.ColorModulate.W = 1;
     for(i=0; i<CHTexture.Length; i++)
-        DrawSpriteTileWidget (C, CHTexture[i]);
+        if (CHTexture[i].WidgetTexture != None) // a crosshair added in the menu has no texture yet
+            DrawSpriteTileWidget (C, CHTexture[i]);
     C.ColorModulate.W = OldW;
 	HudScale=OldScale;
 
