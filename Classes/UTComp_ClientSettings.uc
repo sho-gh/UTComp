@@ -42,7 +42,6 @@ var config bool bEnableColoredNamesOnEnemies;
 var config bool ballowcoloredmessages;
 var config bool bEnableColoredNamesInTalk;
 var config array<byte> DontDrawInStats;
-// var config float InstaFireRate;
 
 
 var config int CurrentSelectedColoredName;

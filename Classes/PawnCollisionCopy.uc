@@ -31,8 +31,9 @@ struct PawnHistoryElement
 
 var array<PawnHistoryElement> PawnHistory;
 
-//Furthest we will allow backtracking
-const MAX_HISTORY_LENGTH = 0.350;
+//Furthest we will allow backtracking: MutUTComp.PawnCollisionHistoryLength,
+//set in SetPawn (0.35 s by default)
+var float MaxHistoryLength;
 
 var bool bCrouched;
 
@@ -57,6 +58,8 @@ function SetPawn(Pawn Other)
     if(M==None)
         foreach DynamicActors(class'MutUTComp', M)
             break;
+    if(M!=None)
+        MaxHistoryLength = FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0); // see MutUTComp
     CrouchHeight=CopiedPawn.CrouchHeight;
     CrouchRadius=CopiedPawn.CrouchRadius;
     bUseCylinderCollision = CopiedPawn.bUseCylinderCollision;
@@ -302,34 +305,44 @@ function AddHistory()
 
     XPoint.InVal = M.ClientTimeStamp;
     XPoint.OutVal = CopiedPawn.Location.X;
-    LocCurveX.Points.Insert(LocCurveX.Points.Length,1);
+    LocCurveX.Points.Length = LocCurveX.Points.Length + 1;
     LocCurveX.Points[LocCurveX.Points.Length-1]=XPoint;
 
     YPoint.InVal = M.ClientTimeStamp;
     YPoint.OutVal = CopiedPawn.Location.Y;
-    LocCurveY.Points.Insert(LocCurveY.Points.Length,1);
+    LocCurveY.Points.Length = LocCurveY.Points.Length + 1;
     LocCurveY.Points[LocCurveY.Points.Length-1]=YPoint;
 
     ZPoint.InVal = M.ClientTimeStamp;
     ZPoint.OutVal = CopiedPawn.Location.Z;
-    LocCurveZ.Points.Insert(LocCurveZ.Points.Length,1);
+    LocCurveZ.Points.Length = LocCurveZ.Points.Length + 1;
     LocCurveZ.Points[LocCurveZ.Points.Length-1]=ZPoint;
 }
 
+// Drops the samples older than MaxHistoryLength, in one Remove per array
 function RemoveOutdatedHistory()
 {
-    while(PawnHistory.Length > 0 && PawnHistory[0].TimeStamp + MAX_HISTORY_LENGTH < M.ClientTimeStamp )
-       PawnHistory.Remove(0,1);
-    while(LocCurveX.Points.Length > 0 &&  LocCurveX.Points[0].InVal + MAX_HISTORY_LENGTH < M.ClientTimeStamp)
+    local int NumToRemove;
+
+    while(NumToRemove < PawnHistory.Length && PawnHistory[NumToRemove].TimeStamp + MaxHistoryLength < M.ClientTimeStamp)
+        NumToRemove++;
+    if(NumToRemove > 0)
+        PawnHistory.Remove(0, NumToRemove);
+
+    NumToRemove = 0;
+    while(NumToRemove < LocCurveX.Points.Length && LocCurveX.Points[NumToRemove].InVal + MaxHistoryLength < M.ClientTimeStamp)
+        NumToRemove++;
+    if(NumToRemove > 0)
     {
-        LocCurveX.Points.Remove(0,1);
-        LocCurveY.Points.Remove(0,1);
-        LocCurveZ.Points.Remove(0,1);
+        LocCurveX.Points.Remove(0, NumToRemove);
+        LocCurveY.Points.Remove(0, NumToRemove);
+        LocCurveZ.Points.Remove(0, NumToRemove);
     }
 }
 
 defaultproperties
 {
+	MaxHistoryLength=0.350000
 	CrouchHeight=29.000000
 	CrouchRadius=25.000000
 	bHidden=True

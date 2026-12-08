@@ -6,7 +6,8 @@ class NewNet_FlakFire extends UTComp_FlakFire;
 var float PingDT;
 var bool bUseEnhancedNetCode;
 
-var bool bUseReplicatedInfo;
+var bool bUseReplicatedInfo; // fire from the eye position the client sent (savedVec)
+var bool bUseReplicatedRot;  // fire along the aim the client sent (savedRot)
 var rotator savedRot;
 var vector savedVec;
 
@@ -81,8 +82,8 @@ simulated function DoTimedClientFireEffect()
     Instigator.MakeNoise(1.0);
     //Weapon.GetViewAxes(X,Y,Z);
     X = OldXAxis;
-    Y = OldXAxis;
-    Z = OldXAxis;
+    Y = OldYAxis;
+    Z = OldZAxis;
 
    // StartTrace = Instigator.Location + Instigator.EyePosition();// + X*Instigator.CollisionRadius;
     StartTrace = OldInstigatorLocation + OldInstigatorEyePosition;
@@ -256,10 +257,13 @@ function DoFireEffect()
         StartProj = HitLocation;
     }
 
-    if(bUseReplicatedInfo)
+    // The client's aim is always used; its eye position (above) only if it
+    // passed MutUTComp.IsReasonableFireStart
+    if(bUseReplicatedRot)
     {
         Aim = SavedRot;
         bUseReplicatedInfo=false;
+        bUseReplicatedRot=false;
     }
     else
         Aim = AdjustAim(StartProj, AimError);

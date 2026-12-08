@@ -99,8 +99,16 @@ var bool bUseNewEyeHeightAlgorithm;
 // Fractional Parts of Pitch/Yaw Input
 var transient float PitchFraction, YawFraction;
 
+// The server's measured ping for this player, in ms, sent to them while they drive (see ServerUpdatePing).
+var int VehiclePingMS;
+
+// When each of the stock LastBroadcastString lines was sent (see AllowTextMessage)
+var float LastBroadcastStringTime[4];
+
 replication
 {
+    reliable if (bNetDirty && Role == ROLE_Authority)
+        VehiclePingMS;
     unreliable if(Role==Role_Authority)
         ReceiveHit, ReceiveStats, ReceiveHitSound;
     reliable if (Role==Role_Authority)
@@ -118,6 +126,111 @@ replication
     unreliable if(Role == Role_Authority)
         SendHitPrim,SendHitAlt,SendFiredPrim,SendFiredAlt,
         SendDamagePrim,SendDamageAlt,sendDamageGR,sendPickups;
+}
+
+// Ping shown on the scoreboard (OldUnreal issue 505; fixes from WSUTComp V33, b707b0f).
+// On foot, the stock code measures the round trip in game time, which runs 1.1 times as
+// fast as real time at normal game speed, and its running average settles at 0.8 of the
+// samples, so the ping shown was about 0.88 of the real one. This redoes the average
+// with the real time and with weights that add up to 1. The stock code still runs first
+// for everything else; the ping it sends to the server every 4 seconds is one stock step
+// from this average, which is within about 0.1% of it.
+function LongClientAdjustPosition
+(
+    float TimeStamp,
+    name newState,
+    EPhysics newPhysics,
+    float NewLocX,
+    float NewLocY,
+    float NewLocZ,
+    float NewVelX,
+    float NewVelY,
+    float NewVelZ,
+    Actor NewBase,
+    float NewFloorX,
+    float NewFloorY,
+    float NewFloorZ
+)
+{
+    local float OldExactPing, NewPing;
+
+    OldExactPing = ExactPing;
+    Super.LongClientAdjustPosition(TimeStamp, newState, newPhysics, NewLocX, NewLocY, NewLocZ,
+        NewVelX, NewVelY, NewVelZ, NewBase, NewFloorX, NewFloorY, NewFloorZ);
+
+    if (PlayerReplicationInfo == None || bDemoOwner)
+        return;
+
+    NewPing = FMin(1.5, (Level.TimeSeconds - TimeStamp) / Level.TimeDilation);
+    if (OldExactPing < 0.004)
+        ExactPing = FMin(0.3, NewPing);
+    else
+    {
+        if (NewPing > 2 * OldExactPing)
+            NewPing = FMin(NewPing, 3 * OldExactPing);
+        ExactPing = FMin(0.99, 0.99 * OldExactPing + 0.01 * NewPing);
+    }
+    PlayerReplicationInfo.Ping = Min(250.0 * ExactPing, 255);
+}
+
+// While driving, the stock client code takes its ping from GETPING, which is always 0 on
+// a client, so the ping shown and sent to the server sank toward 0 and stayed low for a
+// while after leaving the vehicle. The server uses its own measurement instead and sends
+// it back to the player (VehiclePingMS, used in PlayerDriving.PlayerMove).
+function ServerUpdatePing(int NewPing)
+{
+    if (Vehicle(Pawn) != None)
+    {
+        NewPing = Min(int(ConsoleCommand("GETPING")), 990);
+        VehiclePingMS = NewPing;
+    }
+    Super.ServerUpdatePing(NewPing);
+}
+
+// Move update rate (server setting NetMoveDelta; 0 = off, the stock 3369 rule in
+// ModernPlayer). Otherwise the 3374 rule: at most one update per NetMoveDelta seconds,
+// whatever the number of players, and never more than the netspeed allows.
+// 3374-RC3 itself uses 0.011 (about 90 a second).
+function float MoveUpdateDelta()
+{
+    if (RepInfo != None && RepInfo.NetMoveDelta > 0)
+        return FMax(RepInfo.NetMoveDelta, 2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+    return Super.MoveUpdateDelta();
+}
+
+state PlayerDriving
+{
+ignores SeePlayer, HearNoise, Bump;
+
+    // The stock 4-second ping update, with the server's measurement. Setting
+    // LastPingUpdate first makes the stock code skip its own (GETPING) update.
+    function PlayerMove(float DeltaTime)
+    {
+        if (Role < ROLE_Authority && PlayerReplicationInfo != None && !bDemoOwner
+            && Level.TimeSeconds - LastPingUpdate > 4)
+        {
+            LastPingUpdate = Level.TimeSeconds;
+            if (VehiclePingMS > 0)
+            {
+                ExactPing = 0.001 * VehiclePingMS;
+                VehiclePingMS = 0;
+            }
+            PlayerReplicationInfo.Ping = Min(250.0 * ExactPing, 255);
+            PlayerReplicationInfo.bReceivedPing = true;
+            OldPing = ExactPing;
+            ServerUpdatePing(1000 * ExactPing);
+        }
+        Super.PlayerMove(DeltaTime);
+    }
+
+    // A measurement that arrived just before leaving the vehicle would otherwise be
+    // shown at the next vehicle entry
+    function EndState()
+    {
+        if (Role < ROLE_Authority)
+            VehiclePingMS = 0;
+        Super.EndState();
+    }
 }
 
 
@@ -2005,17 +2118,23 @@ function bool AllowTextMessage(string Msg)
     if ( (Level.Pauser == none) && (Level.TimeSeconds - LastBroadcastTime < 0.66) )
         return false;
 
-    // lower frequency if same text
-    if ( Level.TimeSeconds - LastBroadcastTime < 5 )
-    {
-        Msg = Left(Msg,Clamp(len(Msg) - 4, 8, 64));
-        for ( k=0; k<4; k++ )
-            if ( LastBroadcastString[k] ~= Msg )
-                return false;
-    }
-    for ( k=3; k>0; k-- )
-        LastBroadcastString[k] = LastBroadcastString[k-1];
+    // The same text again within 5 seconds of when it was sent is blocked. The stock
+    // 3369 code never stored the lines, so that check never matched; 3374-RC3 stores
+    // them but compares all four whenever the last message was under 5 s old, which
+    // can block a line sent long before. Here each line keeps its own time, and lines
+    // are shortened the same way before they are compared and stored.
+    Msg = Left(Msg,Clamp(len(Msg) - 4, 8, 64));
+    for ( k=0; k<4; k++ )
+        if ( (Level.TimeSeconds - LastBroadcastStringTime[k] < 5) && (LastBroadcastString[k] ~= Msg) )
+            return false;
 
+    for ( k=3; k>0; k-- )
+    {
+        LastBroadcastString[k] = LastBroadcastString[k-1];
+        LastBroadcastStringTime[k] = LastBroadcastStringTime[k-1];
+    }
+    LastBroadcastString[0] = Msg;
+    LastBroadcastStringTime[0] = Level.TimeSeconds;
     LastBroadcastTime = Level.TimeSeconds;
     return true;
 }
@@ -2546,6 +2665,8 @@ function TurnOffNetCode()
                 NewNet_BioRifle(Inv).DisableNet();
             else if(NewNet_ShockRifle(Inv)!=None)
                 NewNet_ShockRifle(Inv).DisableNet();
+            else if(NewNet_SuperShockRifle(Inv)!=None)
+                NewNet_SuperShockRifle(Inv).DisableNet();
             else if(NewNet_MiniGun(Inv)!=None)
                 NewNet_MiniGun(Inv).DisableNet();
             else if(NewNet_LinkGun(Inv)!=None)
@@ -2716,6 +2837,45 @@ function UpdateRotation(float DeltaTime, float maxPitch)
 
         if ( !bRotateToDesired && (Pawn != None) && (!bFreeCamera || !bBehindView) )
             Pawn.FaceRotation(NewRotation, deltatime);
+    }
+}
+
+// The stock code destroys a leaving player's PlayerReplicationInfo but not the
+// UTComp infos linked to it, which stayed on the server and kept a channel open
+// to every client until the map changed. They are destroyed after the stock
+// code has run, so logout code can still read them.
+simulated function Destroyed()
+{
+    local PlayerReplicationInfo PRI;
+
+    if(Role == ROLE_Authority)
+        PRI = PlayerReplicationInfo;
+    Super.Destroyed();
+    DestroyUTCompReplicationInfos(PRI);
+}
+
+// Destroys UTComp's own infos (UTComp_PRI, NewNet_PRI) in PRI's chain and links the
+// rest around them. Other mods' infos are theirs to keep or destroy.
+static function DestroyUTCompReplicationInfos(PlayerReplicationInfo PRI)
+{
+    local LinkedReplicationInfo L, Prev, Next;
+
+    if(PRI == None)
+        return;
+
+    for(L = PRI.CustomReplicationInfo; L != None; L = Next)
+    {
+        Next = L.NextReplicationInfo;
+        if(UTComp_PRI(L) != None || NewNet_PRI(L) != None)
+        {
+            if(Prev == None)
+                PRI.CustomReplicationInfo = Next;
+            else
+                Prev.NextReplicationInfo = Next;
+            L.Destroy();
+        }
+        else
+            Prev = L;
     }
 }
 

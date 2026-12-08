@@ -128,7 +128,7 @@ defaultproperties
          WinHeight=24.000000
          TextAlign=TXTA_Center
      End Object
-     l_Mode(3)=GUILabel'AmpModeLabel
+     l_Mode(3)=GUILabel'AmpModeLabel'
 	 
      Begin Object Class=GUILabel Name=NewVersions
          TextColor=(B=255,G=255,R=255)

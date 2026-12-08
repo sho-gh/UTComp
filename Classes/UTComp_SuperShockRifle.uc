@@ -11,7 +11,7 @@ var transient float LastFOV;
 replication
 {
 reliable if( Role==ROLE_Authority )
-    LockOut, UnLock; //, InstaFireRate;
+    LockOut, UnLock;
 }
 
 simulated function LockOut()

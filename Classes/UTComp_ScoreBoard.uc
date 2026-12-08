@@ -87,12 +87,16 @@ function String GetTitleString()
     else if ( (GRI != None) && (GRI.BotDifficulty >= 0) )
         titlestring = SkillLevel[Clamp( GRI.BotDifficulty,0,7)];
 
+    if (GRI == None)
+        return titlestring$MapName$Level.Title;
     return titlestring@GRI.GameName$MapName$Level.Title;
 }
 function String GetDefaultScoreInfoString()
 {
     local String ScoreInfoString;
 
+    if ( GRI == None )
+        return "";
     if ( GRI.MaxLives != 0 )
         ScoreInfoString = MaxLives@GRI.MaxLives;
     else if ( GRI.GoalScore != 0 )
@@ -192,6 +196,10 @@ simulated event UpdateScoreBoard(Canvas C)
     local int i, BluePlayerCount, RedPlayerCount, RedOwnerOffset, BlueOwnerOffset, maxTiles, numspecs, j;
     local float MyScale;
     local bool bOwnerDrawn;
+
+    // Nothing to show before the game info arrives (while joining)
+    if (GRI == None)
+        return;
         // Fonts
     MainFont     = HUDClass.static.GetMediumFontFor(C);
     NotReducedFont  = GetSmallerFontFor (C,TmpFontSize);
@@ -278,10 +286,13 @@ simulated event UpdateScoreBoard(Canvas C)
 
     if(GRI.bTeamGame)
     {
+        // The teams arrive a moment after the map starts
         C.SetPos( (C.ClipX/2)/2 , C.ClipY*0.085);// Red
-        C.DrawText(int(GRI.Teams[0].Score));
+        if (GRI.Teams[0] != None)
+            C.DrawText(int(GRI.Teams[0].Score));
         C.SetPos( ((C.ClipX/2)+(C.ClipX/2)/2) , C.ClipY*0.085);// Blue
-        C.DrawText(int(GRI.Teams[1].Score));
+        if (GRI.Teams[1] != None)
+            C.DrawText(int(GRI.Teams[1].Score));
 
         C.Font = SmallerFont;
         C.SetPos( (C.ClipX/2)/2 + C.ClipX*0.1150 , C.ClipY*0.130);// Red
@@ -302,7 +313,7 @@ simulated event UpdateScoreBoard(Canvas C)
         {
             if(!redPRI[i].bOnlySpectator)
             {
-                if(i==(maxTiles-1) && !bOwnerDrawn && OwnerPRI.Team != none && OwnerPRI.Team.TeamIndex==0 && !OwnerPRI.bOnlySpectator)
+                if(i==(maxTiles-1) && !bOwnerDrawn && OwnerPRI != None && OwnerPRI.Team != none && OwnerPRI.Team.TeamIndex==0 && !OwnerPRI.bOnlySpectator)
                     DrawPlayerInformation(C,OwnerPRI,C.ClipX*(0.003),(C.ClipY*0.055)*i,MyScale);
                 else
                     DrawPlayerInformation(C,RedPRI[i],C.ClipX*(0.003),(C.ClipY*0.055)*i,MyScale);
@@ -317,7 +328,7 @@ simulated event UpdateScoreBoard(Canvas C)
         {
             if(!redPRI[i].bOnlySpectator)
             {
-                if(i==(maxTiles-1) && !bOwnerDrawn && !OwnerPRI.bOnlySpectator)
+                if(i==(maxTiles-1) && !bOwnerDrawn && OwnerPRI != None && !OwnerPRI.bOnlySpectator)
                     DrawPlayerInformation(C,OwnerPRI,C.Clipx*0.236,(C.ClipY*0.055)*i,MyScale);
                 else
                     DrawPlayerInformation(C,RedPRI[i],C.Clipx*0.236,(C.ClipY*0.055)*i,MyScale);
@@ -330,7 +341,7 @@ simulated event UpdateScoreBoard(Canvas C)
     {
         if(!BluePRI[i].bOnlySpectator)
         {
-            if(i==(maxTiles-1) && !bOwnerDrawn && OwnerPRI.Team != none && OwnerPRI.Team.TeamIndex==1 && !OwnerPRI.bOnlySpectator)
+            if(i==(maxTiles-1) && !bOwnerDrawn && OwnerPRI != None && OwnerPRI.Team != none && OwnerPRI.Team.TeamIndex==1 && !OwnerPRI.bOnlySpectator)
                 DrawPlayerInformation(C,OwnerPRI,C.ClipX*0.496,(C.ClipY*0.055)*i,MyScale);
             else
                 DrawPlayerInformation(C,BluePRI[i],C.ClipX*0.496,(C.ClipY*0.055)*i,MyScale);
@@ -451,15 +462,18 @@ simulated function DrawPlayerInformation(Canvas C, PlayerReplicationInfo PRI, fl
     C.SetPos(C.ClipX*0.070+XOffset, (C.ClipY*0.159)+YOffset);
     C.DrawText(int(PRI.Deaths));
 
-    // Player Effeciency
-    if(uPRI.RealKills-PRI.Deaths >99)
-        C.Font = SmallerFont;
-    else
-        C.Font=ReducedFont;
-    C.SetPos(C.ClipX*0.070+XOffset, (C.ClipY*0.187)+YOffset);
-    C.SetDrawColor(0,200,255,255);
-    tmpEff = (uPRI.RealKills-PRI.Deaths);
-    C.DrawText(int(tmpEff));
+    // Player Effeciency (a new player's UTComp info arrives a moment later)
+    if (uPRI != None)
+    {
+        if(uPRI.RealKills-PRI.Deaths >99)
+            C.Font = SmallerFont;
+        else
+            C.Font=ReducedFont;
+        C.SetPos(C.ClipX*0.070+XOffset, (C.ClipY*0.187)+YOffset);
+        C.SetDrawColor(0,200,255,255);
+        tmpEff = (uPRI.RealKills-PRI.Deaths);
+        C.DrawText(int(tmpEff));
+    }
 
     C.Font = SmallerFont;
     if(PRI==OwnerPRI)
@@ -482,7 +496,7 @@ simulated function DrawPlayerInformation(Canvas C, PlayerReplicationInfo PRI, fl
            break;
     if(uWarmup!=None && uWarmup.bInWarmup)
     {
-       if(!uPRI.bIsReady)
+       if(uPRI == None || !uPRI.bIsReady)
           C.DrawText("Not Ready");
        else
           C.DrawText("Ready");
@@ -496,7 +510,7 @@ simulated function DrawPlayerInformation(Canvas C, PlayerReplicationInfo PRI, fl
 
     // Location Name
     // Hide if Player is using HUDTeamoverlay
-    if (OwnerPRI.bOnlySpectator || (PRI.Team!=None && OwnerPRI.Team!=None && PRI.Team.TeamIndex==OwnerPRI.Team.TeamIndex))
+    if (OwnerPRI != None && (OwnerPRI.bOnlySpectator || (PRI.Team!=None && OwnerPRI.Team!=None && PRI.Team.TeamIndex==OwnerPRI.Team.TeamIndex)))
     {
         C.SetDrawColor(255,150,0,255);
         C.SetPos(C.ClipX*0.21+XOffset, (C.ClipY*tmp3)+YOffset);

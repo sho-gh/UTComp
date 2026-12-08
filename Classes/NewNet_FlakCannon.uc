@@ -28,6 +28,11 @@ var rotator RandSeed[9];
 var int RandIndex;
 var float lastDT;
 
+// A NewNet shot the server's refire timer is holding back, see ServerStartFire
+var bool bNewNetDelayed;
+var byte DelayedMode;
+var float DelayStamp;
+
 
 replication
 {
@@ -43,6 +48,75 @@ function DisableNet()
     NewNet_FlakFire(FireMode[0]).PingDT = 0.00;
     NewNet_FlakAltFire(FireMode[1]).bUseEnhancedNetCode = false;
     NewNet_FlakAltFire(FireMode[1]).PingDT = 0.00;
+    ClearClientAim();
+}
+
+// Forgets the aim and position a client sent for a shot that hasn't fired
+function ClearClientAim()
+{
+    ClearModeAim(0);
+    ClearModeAim(1);
+}
+
+// The same for one fire mode. A request for one mode must not clear a shot of the
+// other mode that the server has accepted but not fired yet.
+function ClearModeAim(byte Mode)
+{
+    if(bNewNetDelayed && DelayedMode == Mode)
+        bNewNetDelayed = false;
+    if(Mode == 0)
+    {
+        NewNet_FlakFire(FireMode[0]).bUseReplicatedInfo = false;
+        NewNet_FlakFire(FireMode[0]).bUseReplicatedRot = false;
+    }
+    else
+    {
+        NewNet_FlakAltFire(FireMode[1]).bUseReplicatedInfo = false;
+        NewNet_FlakAltFire(FireMode[1]).bUseReplicatedRot = false;
+    }
+}
+
+// A weapon that changes hands must not fire its new owner's first shot from what
+// the last owner's client sent
+simulated function BringUp(optional Weapon PrevWeapon)
+{
+    if(Role == ROLE_Authority)
+        ClearClientAim();
+    Super.BringUp(PrevWeapon);
+}
+
+// The engine starts a held-back shot through here (AWeapon::TickAuthoritative) once
+// the refire timer allows. A NewNet shot keeps what its client sent, and its catch-up
+// grows by the time it waited, so it still starts from when the client fired.
+// From WSUTComp (Calypto), GPLv3.
+function ServerStartFire(byte Mode)
+{
+    local float DueTime;
+
+    DueTime = FireMode[Mode].NextFireTime;
+    Super.ServerStartFire(Mode);
+
+    if(bNewNetDelayed && Mode == DelayedMode && !FireMode[Mode].bServerDelayStartFire)
+    {
+        bNewNetDelayed = false;
+        if(NewNet_FlakFire(FireMode[Mode])!=None)
+            NewNet_FlakFire(FireMode[Mode]).PingDT = FMin(NewNet_FlakFire(FireMode[Mode]).PingDT + M.ClientTimeStamp - DelayStamp, MAX_PROJECTILE_FUDGE_ALT);
+        else if(NewNet_FlakAltFire(FireMode[Mode])!=None)
+            NewNet_FlakAltFire(FireMode[Mode]).PingDT = FMin(NewNet_FlakAltFire(FireMode[Mode]).PingDT + M.ClientTimeStamp - DelayStamp, MAX_PROJECTILE_FUDGE);
+
+        // StartFire moved the refire time to this tick. Keep the time the shot was
+        // due, as a held stock weapon does, so a held-back shot doesn't push every
+        // later shot back by up to a tick.
+        if(FireMode[Mode].NextFireTime <= Level.TimeSeconds && DueTime <= Level.TimeSeconds)
+            FireMode[Mode].NextFireTime = DueTime;
+    }
+}
+
+// The client's last frame time, see NewNet_ClientStartFire
+simulated function WeaponTick(float dt)
+{
+    lastDT = dt;
+    Super.WeaponTick(dt);
 }
 
 //// client only ////
@@ -60,13 +134,23 @@ simulated event NewNet_ClientStartFire(int Mode)
     local ReplicatedVector V;
     local vector Start;
     local float stamp;
+    local float DueTime;
 
     if ( Pawn(Owner).Controller.IsInState('GameEnded') || Pawn(Owner).Controller.IsInState('RoundEnded') )
         return;
     if (Role < ROLE_Authority)
     {
+        DueTime = FireMode[Mode].NextFireTime;
         if (AltReadyToFire(Mode) && StartFire(Mode) )
         {
+            // Each shot stops the mode (the fire classes' PlayFiring), and holding fire
+            // starts it again in the first frame the next shot is due. StartFire moves
+            // the refire time to that frame; keep the time it was due instead, as a
+            // held stock weapon does. A later start (a new click) keeps StartFire's time.
+            if(FireMode[Mode].NextFireTime <= Level.TimeSeconds
+                && DueTime <= Level.TimeSeconds && Level.TimeSeconds - DueTime <= lastDT)
+                FireMode[Mode].NextFireTime = DueTime;
+
             if(!ReadyToFire(Mode))
             {
                 if(T==None)
@@ -100,16 +184,17 @@ simulated event NewNet_ClientStartFire(int Mode)
     }
 }
 
+// Whether the client can start a shot of this mode now. Besides ReadyToFire, it waits
+// until the other mode's refire time has passed: StartFire would accept the start
+// but fire it at that time, and the start must reach the server with the aim of the
+// moment the shot fires (otherwise it went as NewNet_OldServerStartFire, without
+// aim, and a held alt-fire after a primary shot kept the server's aim).
+// The old 0.015 s margin is gone: it made every NewNet shot 15 ms late, since each
+// shot restarts. A start that reaches the server early is held back there and keeps
+// its aim and timing (ServerStartFire).
 simulated function bool AltReadyToFire(int Mode)
 {
     local int alt;
-    local float f;
-
-    //There is a very slight descynchronization error on the server
-    // with weapons due to differing deltatimes which accrues to a pretty big
-    // error if people just hold down the button...
-    // This will never cause the weapon to actually fire slower
-    f = 0.015;
 
     if(!ReadyToFire(Mode))
         return false;
@@ -119,9 +204,8 @@ simulated function bool AltReadyToFire(int Mode)
     else
         alt = 0;
 
-    if ( ((FireMode[alt] != FireMode[Mode]) && FireMode[alt].bModeExclusive && FireMode[alt].bIsFiring)
-		|| !FireMode[Mode].AllowFire()
-		|| (FireMode[Mode].NextFireTime > Level.TimeSeconds + FireMode[Mode].PreFireTime - f) )
+    if ( FireMode[alt].bModeExclusive
+        && FireMode[alt].NextFireTime > Level.TimeSeconds + FireMode[Mode].PreFireTime )
     {
         return false;
     }
@@ -156,50 +240,48 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float dt, Repli
         NewNet_FlakAltFire(FireMode[Mode]).bUseEnhancedNetCode = true;
     }
 
+    // Saved before the refire test, so a shot the server holds back keeps them too.
+    // The aim is always the client's; its eye position only when it is believable.
+    ClearModeAim(Mode);
+    if(NewNet_FlakFire(FireMode[Mode])!=None)
+    {
+        NewNet_FlakFire(FireMode[Mode]).SavedVec.X = V.X;
+        NewNet_FlakFire(FireMode[Mode]).SavedVec.Y = V.Y;
+        NewNet_FlakFire(FireMode[Mode]).SavedVec.Z = V.Z;
+        NewNet_FlakFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
+        NewNet_FlakFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
+        NewNet_FlakFire(FireMode[Mode]).bUseReplicatedInfo=M.IsReasonableFireStart(Pawn(Owner), NewNet_FlakFire(FireMode[Mode]).SavedVec);
+        NewNet_FlakFire(FireMode[Mode]).bUseReplicatedRot=true;
+    }
+    else if(NewNet_FlakAltFire(FireMode[Mode])!=None)
+    {
+        NewNet_FlakAltFire(FireMode[Mode]).SavedVec.X = V.X;
+        NewNet_FlakAltFire(FireMode[Mode]).SavedVec.Y = V.Y;
+        NewNet_FlakAltFire(FireMode[Mode]).SavedVec.Z = V.Z;
+        NewNet_FlakAltFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
+        NewNet_FlakAltFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
+        NewNet_FlakAltFire(FireMode[Mode]).bUseReplicatedInfo=M.IsReasonableFireStart(Pawn(Owner), NewNet_FlakAltFire(FireMode[Mode]).SavedVec);
+        NewNet_FlakAltFire(FireMode[Mode]).bUseReplicatedRot=true;
+    }
+
     if ( (FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime)
 		&& StartFire(Mode) )
     {
         FireMode[Mode].ServerStartFireTime = Level.TimeSeconds;
         FireMode[Mode].bServerDelayStartFire = false;
-
-        if(NewNet_FlakFire(FireMode[Mode])!=None)
-        {
-            NewNet_FlakFire(FireMode[Mode]).SavedVec.X = V.X;
-            NewNet_FlakFire(FireMode[Mode]).SavedVec.Y = V.Y;
-            NewNet_FlakFire(FireMode[Mode]).SavedVec.Z = V.Z;
-            NewNet_FlakFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
-            NewNet_FlakFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
-            NewNet_FlakFire(FireMode[Mode]).bUseReplicatedInfo=IsReasonable(NewNet_FlakFire(FireMode[Mode]).SavedVec);
-        }
-        else if(NewNet_FlakAltFire(FireMode[Mode])!=None)
-        {
-            NewNet_FlakAltFire(FireMode[Mode]).SavedVec.X = V.X;
-            NewNet_FlakAltFire(FireMode[Mode]).SavedVec.Y = V.Y;
-            NewNet_FlakAltFire(FireMode[Mode]).SavedVec.Z = V.Z;
-            NewNet_FlakAltFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
-            NewNet_FlakAltFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
-            NewNet_FlakAltFire(FireMode[Mode]).bUseReplicatedInfo=IsReasonable(NewNet_FlakAltFire(FireMode[Mode]).SavedVec);
-        }
     }
     else if ( FireMode[Mode].AllowFire() )
     {
         FireMode[Mode].bServerDelayStartFire = true;
+        bNewNetDelayed = true;
+        DelayedMode = Mode;
+        DelayStamp = M.ClientTimeStamp;
 	}
 	else
+	{
+		ClearModeAim(Mode);
 		ClientForceAmmoUpdate(Mode, AmmoAmount(Mode));
-}
-
-function bool IsReasonable(Vector V)
-{
-    local vector LocDiff;
-    local float clErr;
-
-    if(Owner == none || Pawn(Owner) == none)
-        return true;
-
-    LocDiff = V - (Pawn(Owner).Location + Pawn(Owner).EyePosition());
-    clErr = (LocDiff dot LocDiff);
-    return clErr < 1250.0;
+	}
 }
 
 function SendNewRandSeed()
@@ -252,6 +334,7 @@ function NewNet_OldServerStartFire(byte Mode, byte ClientTimeStamp, float dt)
         NewNet_FlakAltFire(FireMode[Mode]).bUseEnhancedNetCode = true;
     }
 
+    ClearModeAim(Mode);
     ServerStartFire(mode);
 }
 

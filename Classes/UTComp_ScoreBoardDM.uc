@@ -227,6 +227,9 @@ simulated event UpdateScoreBoard(Canvas Canvas)
 	local array<playerreplicationinfo> SpecPRI;
 	local UTComp_PRI uPRI;
 
+	// Nothing to show before the game info arrives (while joining)
+	if (GRI == None)
+		return;
 
 	OwnerPRI = PlayerController(Owner).PlayerReplicationInfo;
     for (i=0; i<GRI.PRIArray.Length; i++)

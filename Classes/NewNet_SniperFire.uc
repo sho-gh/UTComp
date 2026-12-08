@@ -3,7 +3,8 @@
 //-----------------------------------------------------------
 class NewNet_SniperFire extends UTComp_SniperFire;
 
-var bool bUseReplicatedInfo;
+var bool bUseReplicatedInfo; // fire from the eye position the client sent (savedVec)
+var bool bUseReplicatedRot;  // fire along the aim the client sent (savedRot)
 var rotator savedRot;
 var vector savedVec;
 
@@ -81,7 +82,7 @@ function DoClientTrace(Vector Start, Rotator Dir)
     while (true)
     {
         bDoReflect = false;
-        X = Vector(Dir);
+        X = class'NewNet_Aim'.static.AimVector(Dir); // exact, not the 3369 table
         End = Start + tmpTraceRange * X;
         Other = Weapon.Trace(HitLocation, HitNormal, End, Start, true);
 
@@ -174,19 +175,31 @@ function DoFireEffect()
 
     Instigator.MakeNoise(1.0);
 
-    if(bUseReplicatedInfo)
+    if(bUseReplicatedRot)
     {
-        StartTrace=savedVec;
+        // The client's aim is always used; its eye position only if it passed
+        // MutUTComp.IsReasonableFireStart
+        if(bUseReplicatedInfo)
+            StartTrace=savedVec;
+        else
+            StartTrace = Instigator.Location + Instigator.EyePosition();
         R=SavedRot;
+        // Not for its aim: it warns the bot being shot at (InstantWarnTarget)
+        AdjustAim(StartTrace, AimError);
         bUseReplicatedInfo=false;
-
+        bUseReplicatedRot=false;
 	}
     else
     {
         // the to-hit trace always starts right in front of the eye
         StartTrace = Instigator.Location + Instigator.EyePosition();
-        Aim = AdjustAim(StartTrace, AimError);
-	    R = rotator(vector(Aim) + VRand()*FRand()*Spread);
+        // For a player at this machine's screen, the angle it shows (see NewNet_Aim)
+        Aim = class'NewNet_Aim'.static.ScreenAim(Instigator.Controller, AdjustAim(StartTrace, AimError));
+        // Without spread, exactly the aim: rotator(vector(Aim)) loses up to a unit
+        if (Spread == 0)
+            R = Aim;
+        else
+	        R = rotator(vector(Aim) + VRand()*FRand()*Spread);
     }
     if(Level.NetMode == NM_Client)
         DoClientTrace(StartTrace, R);
@@ -266,7 +279,7 @@ function DoTrace(Vector Start, Rotator Dir)
     while (true)
     {
         bDoReflect = false;
-        X = Vector(Dir);
+        X = class'NewNet_Aim'.static.AimVector(Dir); // exact, not the 3369 table
         End = Start + tmpTraceRange * X;
 
         if(PingDT <=0.0)
@@ -296,7 +309,7 @@ function DoTrace(Vector Start, Rotator Dir)
         {
             if(ArcsRemaining == NumArcs)
             {
-                f = 0.02;
+                f = 0.01;
                 while(abs(f) < (0.04 + 2.0*AverDT))
                 {
 
@@ -327,7 +340,7 @@ function DoTrace(Vector Start, Rotator Dir)
                     if(f > 0.00)
                         f = -1.0*f;
                     else
-                        f = -1.0*f+0.02;
+                        f = -1.0*f+0.01;
                 }
             //    if(abs(f)<9.0)
             //       log("Failed to fix");
@@ -337,7 +350,7 @@ function DoTrace(Vector Start, Rotator Dir)
         {
             if(ArcsRemaining == NumArcs)
             {
-                f = 0.02;
+                f = 0.01;
                 while(abs(f) < (0.04 + 2.0*AverDT))
                 {
                     AltOther=None;
@@ -368,7 +381,7 @@ function DoTrace(Vector Start, Rotator Dir)
                     if(f > 0.00)
                         f = -1.0*f;
                     else
-                        f = -1.0*f+0.02;
+                        f = -1.0*f+0.01;
                 }
               //  if(abs(f)<9.0)
               //     log("Failed to reverse fix");

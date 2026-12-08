@@ -53,6 +53,7 @@ var config string AutoDemoRecMask;
 var config byte EnableWarmupWeaponsMode;
 var config int WarmupTime;
 var config int WarmupHealth;
+var config float InstaFireRate;
 var config bool bForceMapVoteMatchPrefix;
 var config bool bEnableTimedOvertime;
 var config int TimedOverTimeLength;
@@ -62,6 +63,10 @@ var config bool bAllowRestartVoteEvenIfMapVotingIsTurnedOff;
 var config int MaxMultiDodges;
 var config int MinNetSpeed;
 var config int MaxNetSpeed;
+var config float PawnCollisionHistoryLength;
+var config bool bSSRPassThrough;
+var config float SlopeClearance;
+var config float NetMoveDelta;
 var config array<MutUTComp.MapVotePair> VotingGametype;
 var config bool bEnableEnhancedNetCode;
 var config bool bEnableEnhancedNetCodeVoting;
@@ -109,6 +114,7 @@ function SaveFrom(MutUTComp M)
     EnableWarmupWeaponsMode = M.default.EnableWarmupWeaponsMode;
     WarmupTime = M.default.WarmupTime;
     WarmupHealth = M.default.WarmupHealth;
+    InstaFireRate = M.default.InstaFireRate;
     bForceMapVoteMatchPrefix = M.default.bForceMapVoteMatchPrefix;
     bEnableTimedOvertime = M.default.bEnableTimedOvertime;
     TimedOverTimeLength = M.default.TimedOverTimeLength;
@@ -118,6 +124,10 @@ function SaveFrom(MutUTComp M)
     MaxMultiDodges = M.default.MaxMultiDodges;
     MinNetSpeed = M.default.MinNetSpeed;
     MaxNetSpeed = M.default.MaxNetSpeed;
+    PawnCollisionHistoryLength = M.default.PawnCollisionHistoryLength;
+    bSSRPassThrough = M.default.bSSRPassThrough;
+    SlopeClearance = M.default.SlopeClearance;
+    NetMoveDelta = M.default.NetMoveDelta;
     VotingGametype = M.default.VotingGametype;
     bEnableEnhancedNetCode = M.default.bEnableEnhancedNetCode;
     bEnableEnhancedNetCodeVoting = M.default.bEnableEnhancedNetCodeVoting;
@@ -194,6 +204,8 @@ function ApplyTo(MutUTComp M)
     M.WarmupTime = WarmupTime;
     M.default.WarmupHealth = WarmupHealth;
     M.WarmupHealth = WarmupHealth;
+    M.default.InstaFireRate = InstaFireRate;
+    M.InstaFireRate = InstaFireRate;
     M.default.bForceMapVoteMatchPrefix = bForceMapVoteMatchPrefix;
     M.bForceMapVoteMatchPrefix = bForceMapVoteMatchPrefix;
     M.default.bEnableTimedOvertime = bEnableTimedOvertime;
@@ -212,6 +224,14 @@ function ApplyTo(MutUTComp M)
     M.MinNetSpeed = MinNetSpeed;
     M.default.MaxNetSpeed = MaxNetSpeed;
     M.MaxNetSpeed = MaxNetSpeed;
+    M.default.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
+    M.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
+    M.default.bSSRPassThrough = bSSRPassThrough;
+    M.bSSRPassThrough = bSSRPassThrough;
+    M.default.SlopeClearance = SlopeClearance;
+    M.SlopeClearance = SlopeClearance;
+    M.default.NetMoveDelta = NetMoveDelta;
+    M.NetMoveDelta = NetMoveDelta;
     M.default.VotingGametype = VotingGametype;
     M.VotingGametype = VotingGametype;
     M.default.bEnableEnhancedNetCode = bEnableEnhancedNetCode;
@@ -236,6 +256,16 @@ function ApplyTo(MutUTComp M)
     M.default.VotingGametype = M.VotingGametype;
 }
 
+// Settings added in UTCompSHOv2 have defaults here, because settings saved by
+// older versions have no line for them, and would otherwise be imported as 0 or
+// False: InstaFireRate 0 would mean the fastest fire rate, a history length of 0
+// would turn the rewind off, and pass-through, the slope clearance and the 3374 move
+// rate would be turned off.
 defaultproperties
 {
+    InstaFireRate=0.700000
+    PawnCollisionHistoryLength=0.350000
+    bSSRPassThrough=True
+    SlopeClearance=0.100000
+    NetMoveDelta=0.011000
 }

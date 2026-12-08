@@ -35,7 +35,7 @@ var config byte EnableWarmupWeaponsMode;
 var config int WarmupTime;
 var config int WarmupHealth;
 
-// var config float InstaFireRate;
+var config float InstaFireRate; // seconds between Instagib rifle (SSR) shots, 0.2 to 2.0
 
 var config bool bForceMapVoteMatchPrefix;
 var config bool bEnableTimedOvertime;
@@ -51,6 +51,26 @@ var config int MaxMultiDodges;
 
 var config int MinNetSpeed;
 var config int MaxNetSpeed;
+
+// Seconds of position history the server keeps per player for the enhanced
+// netcode's rewind. Shooters with more ping than this are only compensated up to
+// it. 0.3 to 1.0: projectiles are moved ahead up to 0.275 s (MAX_PROJECTILE_FUDGE)
+// and are checked against the history for that long. (Same name as WSUTComp's
+// setting.)
+var config float PawnCollisionHistoryLength;
+// Whether Instagib rifle (SSR) beams pass through players and hit the ones behind
+var config bool bSSRPassThrough;
+// Gap, in units, kept between a falling player and a steep slope they slide on, so
+// high FPS can't sink them into it (see UTComp_xPawn.ApplySlopeClearance). 0 = off,
+// up to 1.0; 0.1 is the default, as in WSUTComp (tested with multi-dodge). (Same
+// name as WSUTComp's setting.)
+var config float SlopeClearance;
+// Shortest time, in seconds, between two move updates a player sends to the server
+// (see BS_xPlayer.MoveUpdateDelta). 0.011 (the default) is 3374-RC3's rule, about 90
+// a second at any player count, as in WSUTComp. 0 = off: the stock 3369 rule, which
+// halves the rate above 10 players. Same name as WSUTComp's setting, but 0 means off
+// here.
+var config float NetMoveDelta;
 
 // False in a new version's (new package's) section, which makes
 // ImportServerSettings() copy the settings saved by the previous version.
@@ -81,9 +101,11 @@ var string origcontroller;
 var class<PlayerController> origcclass;
 
 var float StampArray[256];
-var float counter;
+// Server ticks. A float stopped counting after 2^24 ticks (about 2.8 days at 70 ticks a
+// second), which stopped the netcode. It is split with & and >>: UnrealScript's % only
+// takes floats, so counter%256 had the same limit.
+var int counter;
 var controller countercontroller;
-var pawn counterpawn;
 
 var string FriendlyVersionPrefix;
 var string FriendlyVersionNumber;
@@ -127,6 +149,8 @@ var PawnCollisionCopy PCC;
 var TimeStamp StampInfo;
 
 var float AverDT;
+// Seconds of play on this map. A float, like the engine's own clock (Level.TimeSeconds):
+// both lose precision after about 3 days on one map, until the map changes.
 var float ClientTimeStamp;
 
 var array<float> DeltaHistory;
@@ -312,6 +336,23 @@ static function bool IsPredicted(actor A)
    return false;
 }
 
+// Whether a NewNet shot may start from the eye position V its client sent. The
+// client's eye is smoothed (steps, crouching, view bob) and the server's isn't, so
+// the height is judged against the range a smoothed eye can be in: up to 35 units
+// sideways and 50 up or down from Location + BaseEyeHeight.
+// From WSUTComp (Calypto), GPLv3.
+final function bool IsReasonableFireStart(Pawn P, vector V)
+{
+    local vector D;
+
+    if(P == None)
+        return true;
+
+    D = V - P.Location;
+    D.Z -= P.BaseEyeHeight;
+    return D.X*D.X + D.Y*D.Y < 1250.0 && Abs(D.Z) < 50.0;
+}
+
 
 function SetupTeamOverlay()
 {
@@ -424,7 +465,7 @@ simulated function Tick(float DeltaTime)
 
             ClientTimeStamp+=DeltaTime;
             counter+=1;
-            StampArray[counter%256] = ClientTimeStamp;
+            StampArray[counter & 255] = ClientTimeStamp;
             AverDT = (9.0*AverDT + DeltaTime) * 0.1;
             SetPawnStamp();
             if(ClientTimeStamp > LastReplicatedAverDT + AVERDT_SEND_PERIOD)
@@ -457,25 +498,32 @@ simulated function Tick(float DeltaTime)
     }
 }
 
+// Sends the tick count to clients in the rotation of the timestamp pawn, and
+// creates the timestamp controller and pawn whenever they are missing
 function SetPawnStamp()
 {
-   local rotator R;
-   local int i;
+    local rotator R;
+    local int i;
+    local Pawn P;
 
-   if(counterpawn==none)
-   {
-       if(countercontroller==none)
-           countercontroller = spawn(class'TimeStamp_Controller');
-       if(countercontroller.pawn!=None)
-           counterpawn=countercontroller.pawn;
-       return;
-   }
+    if(countercontroller == None || countercontroller.bDeleteMe)
+        countercontroller = spawn(class'TimeStamp_Controller');
+    if(countercontroller == None)
+        return;
 
-   R.Yaw = (counter%256)*256;
-   i=counter/256;
-   R.Pitch = i*256;
+    if(countercontroller.Pawn == None || countercontroller.Pawn.bDeleteMe)
+    {
+        P = spawn(countercontroller.PawnClass);
+        if(P == None)
+            return;
+        countercontroller.Possess(P);
+    }
 
-   counterpawn.SetRotation(R);
+    R.Yaw = (counter & 255)*256;
+    i = (counter >> 8) & 255;
+    R.Pitch = i*256;
+
+    countercontroller.Pawn.SetRotation(R);
 }
 
 simulated function float GetStamp(int stamp)
@@ -523,7 +571,10 @@ function SpawnReplicationClass()
     RepInfo.bEnableTimedOvertime=bEnableTimedOvertime;
     RepInfo.bEnableEnhancedNetcode=bEnableEnhancedNetcode;
     RepInfo.bEnableEnhancedNetcodeVoting=bEnableEnhancedNetcodeVoting;
-    // RepInfo.InstaFireRate = InstaFireRate;
+    RepInfo.InstaFireRate = FClamp(InstaFireRate, 0.2, 2.0);
+    RepInfo.bSSRPassThrough = bSSRPassThrough;
+    RepInfo.SlopeClearance = FClamp(SlopeClearance, 0.0, 1.0);
+    RepInfo.NetMoveDelta = FClamp(NetMoveDelta, 0.0, 0.05);
     RepInfo.MaxMultiDodges = MaxMultiDodges;
     RepInfo.MinNetSpeed = MinNetSpeed;
     RepInfo.MaxNetSpeed = MaxNetSpeed;
@@ -1060,6 +1111,11 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "MaxMultiDodges", "Number of additional dodges",255, 1, "Text","2;0:99",);
     PlayInfo.AddSetting("UTComp Settings", "MinNetSpeed", "Minimum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
     PlayInfo.AddSetting("UTComp Settings", "MaxNetSpeed", "Maximum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
+    PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
+    PlayInfo.AddSetting("UTComp Settings", "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
+    PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.3:1.0",);
+    PlayInfo.AddSetting("UTComp Settings", "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
+    PlayInfo.AddSetting("UTComp Settings", "NetMoveDelta", "Seconds between player move updates (0 = off, 0.011 = 3374 rate)",255, 1, "Text","8;0.0:0.05",);
 
     PlayInfo.AddSetting("UTComp Settings", "bEnableVoting", "Enable Voting", 1, 1, "Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
@@ -1069,7 +1125,6 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting("UTComp Settings", "bEnableEnhancedNetcodeVoting", "Allow players to vote on enhanced netcode setting", 1, 1,"Check");
     PlayInfo.AddSetting("UTComp Settings", "bEnableMapVoting", "Allow players to vote for map changes", 1, 1,"Check");
     PlayInfo.AddSetting("UTComp Settings", "WarmupTime", "Warmup Time",1, 1, "Text","0;0:1800",,True,True);
-    // PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Fire rate for the Instagib rifle", 1, 1, "Text", "3;0.2:2");
 
 
     PlayInfo.PopClass();
@@ -1100,7 +1155,11 @@ static event string GetDescriptionText(string PropName)
         case "WarmupTime": return "Time for warmup. Set this to 0 for unlimited, otherwise it is the time in seconds.";
         case "MinNetSpeed": return "Minimum NetSpeed for clients on this server";
         case "MaxNetSpeed": return "Maximum NetSpeed for clients on this server";
-        // case "InstaFireRate": return "Fire rate for the Instagib rifle";
+        case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Needs enhanced netcode: without it, players' own games keep the stock 1.1. Applies from the next map.";
+        case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Needs enhanced netcode or weapon stats on. Applies from the next map.";
+        case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0.3 to 1.0 (projectiles are moved ahead up to 0.275 s and need that much history). Applies from the next map.";
+        case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0.1 is the default (as in WSUTComp); 0 turns it off; up to 1.0. Applies from the next map.";
+        case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0.011 (the default) is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). 0 keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }
@@ -1189,6 +1248,11 @@ defaultproperties
 	bShieldFix=True
 	MinNetSpeed=15000
 	MaxNetSpeed=25000
+	InstaFireRate=0.700000
+	PawnCollisionHistoryLength=0.350000
+	bSSRPassThrough=True
+	SlopeClearance=0.100000
+	NetMoveDelta=0.011000
 	VotingGametype(0)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=0?Mutator=XWeapons.MutNoSuperWeapon,XGame.MutNoAdrenaline?weaponstay=false?DoubleDamage=false?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="1v1")
 	VotingGametype(1)=(GametypeOptions="?game=XGame.xDeathMatch?timelimit=15?minplayers=0?goalscore=50?weaponstay=True?DoubleDamage=True?GrenadesOnSpawn=4?TimedOverTimeLength=0",GametypeName="FFA")
 	VotingGametype(2)=(GametypeOptions="?game=XGame.xTeamGame?timelimit=20?goalscore=0?minplayers=0?Mutator=XWeapons.MutNoSuperWeapon?FriendlyfireScale=1.00?weaponstay=False?DoubleDamage=True?GrenadesOnSpawn=1?TimedOverTimeLength=5",GametypeName="Team Deathmatch")

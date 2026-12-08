@@ -147,10 +147,7 @@ function ReplicateMove
 	if ( PendingMove == None )
 	{
 		// Decide whether to hold off on move
-		if ( (Player.CurrentNetSpeed > 10000) && (GameReplicationInfo != None) && (GameReplicationInfo.PRIArray.Length <= 10) )
-			NetMoveDelta = 0.011;
-		else
-			NetMoveDelta = FMax(0.0222,2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+		NetMoveDelta = MoveUpdateDelta();
 
 		if ( (Level.TimeSeconds - ClientUpdateTime) * Level.TimeDilation * 0.91 < NetMoveDelta )
 		{
@@ -214,6 +211,17 @@ function ReplicateMove
 	PendingMove = None;
 }
 
+// Shortest time between two move updates sent to the server (see ReplicateMove).
+// This is the stock 3369 rule: about 90 a second with more than 10000 netspeed and
+// up to 10 players (bots count), otherwise about 45. BS_xPlayer can replace it with
+// the server's NetMoveDelta setting.
+function float MoveUpdateDelta()
+{
+    if ( (Player.CurrentNetSpeed > 10000) && (GameReplicationInfo != None) && (GameReplicationInfo.PRIArray.Length <= 10) )
+        return 0.011;
+    return FMax(0.0222,2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+}
+
 // Get the next free move, maintaining a maximum of MaxSavedMoves.
 //
 // The original GetFreeMove() function limits saved move history to 100
@@ -232,7 +240,11 @@ function SavedMove GetFreeMoveEx() {
             i++;
             if ( i > MaxSavedMoves )
             {
-                if (Level.TimeSeconds > LastSavedMovesWarning + SavedMovesWarningInterval)
+                // Warn only during play. After the match or round ends, or without a
+                // pawn, the server stops confirming moves, so the list always fills up
+                // and dropping it does no harm.
+                if (Level.TimeSeconds > LastSavedMovesWarning + SavedMovesWarningInterval
+                    && Pawn != None && !IsInState('GameEnded') && !IsInState('RoundEnded'))
                 {
                     log("Exceeded max saved moves ("$MaxSavedMoves$"), consider increasing", Class.Name);
                     LastSavedMovesWarning = Level.TimeSeconds;

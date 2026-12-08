@@ -35,9 +35,17 @@ simulated event tick(float deltatime)
    }
 }
 
+// The pawn is spawned wherever the mutator is, which can be below a map's
+// kill height; dying there would recreate it every tick and stop the netcode
+simulated event FellOutOfWorld(eKillZType KillType)
+{
+}
+
 defaultproperties
 {
 	ControllerClass=None
+	Physics=PHYS_None
+	bStasis=False
 	bAcceptsProjectors=False
 	bAlwaysRelevant=True
 	NetPriority=50.000000
