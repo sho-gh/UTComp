@@ -119,7 +119,8 @@ Instructions on how to install the files can be found in the <a href="#topic11">
 	<li><b>Misc</b>
 		<ul type="square"><li>Options to revert to the original Epic scoreboard, as well as choosing which game stats are displayed on the scoreboard, can be found here.
 		<li>The <i>Match Hud Color to skins </i> option will change your hud's color to your team's brightskins color.
-		<li>The <i>Enable Enhanced Netcode</i> option turns on and off UTComp's <a href="#topic41">Enhanced Netcode</a>. As long as the server has Enhanced Netcode enabled, every player can choose his own netcode setting.</ul>
+		<li>The <i>Enable Enhanced Netcode</i> option turns on and off UTComp's <a href="#topic41">Enhanced Netcode</a>. As long as the server has Enhanced Netcode enabled, every player can choose his own netcode setting.
+		<li>The <i>Enable Netcode Debug Log</i> option writes your Instagib rifle shots, the server's verdict on each and the hits on you to a file per map in the UserLogs folder, to send with reports of unregistered hits or ghost kills.</ul>
 	<li><b>Coaching Mode</b>
 		<ul type="square"><li>Coaching mode is a new spectator mode, intended for matches and tournaments. It allows a spectator to see his team's team overlay, and locks his viewpoint on those team members only. Your teamsay messages will also go directly to your teammates.
 		<li>To activate Coaching mode, you have to be already connected as a spectator, and click the Coach Red/Coach Blue button on the main F5 GUI page.
@@ -461,6 +462,8 @@ UTComp's voting system allows players to switch maps and gametypes, along with b
 		<dl><dd>If enabled, the Camera will follow your characters eye position more accurately, with less smoothing.</dl>
 	<li><b>Enable Enhanced Netcode</b>
 		<dl><dd>Enables or disables UTComp's Enhanced Netcode. As long as the server has Enhanced Netcode enabled, every player can choose his own netcode setting. See the <a href="#topic41">Enhanced Netcode</a> section for more information.</dl>
+	<li><b>Enable Netcode Debug Log</b>
+		<dl><dd>If enabled, each map writes a file in the UserLogs folder of your UT2004 install (UTCompNetcode_MAP_DATE_TIME.log): every Instagib rifle (SSR) shot you fire with Enhanced Netcode, the server's verdict on it (hit or miss, how far back it checked, whether it fired the shot at all), and every shot that hits you, with how far you really were from where you were hit. It stays on until you turn it off; a console line at the start of each map reminds you. Old files are never deleted, so clear the folder now and then.</dl>
 </ul>
 
 <p><hr>
@@ -531,7 +534,7 @@ If you want to double-check that the mutator loaded properly, start your server 
 <b><font size="+1"><a name="topic35">3.5 Webadmin Settings</a></font></b>
 <font size="-2"><a href="#readmetop">Back to Top</a></font><p>
 
-Some of the basic UTComp server settings can be configured directly in Webadmin. They are under Defaults, UTComp Settings. Some settings might require a map restart to take effect.
+Some of the basic UTComp server settings can be configured directly in Webadmin. They are under Defaults, UTComp (version), for example UTComp (SHOv2). Some settings might require a map restart to take effect.
 <ul>
 
 	<li><b>Allow players to vote for map changes</b>
@@ -550,6 +553,8 @@ Some of the basic UTComp server settings can be configured directly in Webadmin.
 		<dl><dd>If checked, the double damage powerup will appear in the maps as normal. If not, double damage will always be disabled.</dl>
 	<li><b>Enable Enhanced Netcode</b>
 		<dl><dd>If checked, the server will have Enhanced Netcode enabled. Players will be able to choose whether they wish to use it or not. If unchecked, Enhanced Netcode will always be disabled.</dl>
+	<li><b>Netcode debug log</b>
+		<dl><dd>Writes the Enhanced Netcode's Instagib rifle (SSR) shots to a file per map in the server's UserLogs folder, next to System (UTCompNetcode_PORT_MAP_DATE_TIME.log). <i>Problems only</i> writes unregistered hits, ghost hits, shots the server didn't fire, shots fired with the server's own aim, pings above the rewind limit and hits on players behind cover, plus a summary per player at the end of each map: a few KB per map, fine to leave on. <i>Every shot</i> also writes all other shots, about 200 bytes each. The server never deletes these files. Applies from the next map.</dl>
 	<li><b>Enable Serverside Demo Recording</b>
 		<dl><dd>If checked, servers will automatically record server-side demos of each match. Make sure you have plenty of free hard drive space if you enable this!</dl>
 	<li><b>Enable Team Overlay</b>

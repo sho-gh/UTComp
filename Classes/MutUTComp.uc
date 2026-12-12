@@ -71,6 +71,10 @@ var config float SlopeClearance;
 // halves the rate above 10 players. Same name as WSUTComp's setting, but 0 means off
 // here.
 var config float NetMoveDelta;
+// Netcode debug log on this server (see UTComp_NetcodeLog): 0 = off, 1 = problems
+// only, 2 = every shot. Files in UserLogs, one per map.
+var config byte NetcodeDebugLog;
+var UTComp_NetcodeLog NetcodeLog; // this map's, while it is on
 
 // False in a new version's (new package's) section, which makes
 // ImportServerSettings() copy the settings saved by the previous version.
@@ -619,6 +623,17 @@ function PostBeginPlay()
     if(StampInfo == none && bEnhancedNetCodeEnabledAtStartOfMap)
        StampInfo = Spawn(class'TimeStamp');
 
+    // The netcode debug log only has the enhanced netcode's shots to write
+    if (NetcodeDebugLog > 0 && bEnhancedNetCodeEnabledAtStartOfMap && Level.NetMode != NM_Standalone)
+    {
+        NetcodeLog = Spawn(class'UTComp_NetcodeLog');
+        if (NetcodeLog != None)
+        {
+            NetcodeLog.OpenServer(self, NetcodeDebugLog);
+            Log("Netcode debug log: UserLogs\\" $ NetcodeLog.FileName $ ".log", 'UTComp');
+        }
+    }
+
     for(M=Level.Game.BaseMutator; M!=None; M=M.NextMutator)
     {
         mutatorClass = string(M.Class);
@@ -848,6 +863,12 @@ function GetServerPlayers( out GameInfo.ServerResponseLine ServerState )
 
 function ServerTraveling(string URL, bool bItems)
 {
+   if (NetcodeLog != None)
+   {
+       NetcodeLog.Finish();
+       NetcodeLog = None;
+   }
+
    class'xPawn'.default.ControllerClass=class'XGame.XBot';
 
    class'GrenadeAmmo'.default.InitialAmount = 4;
@@ -1096,35 +1117,47 @@ simulated function string StripIllegalWindowsCharacters(string S)
    return S;
 }
 
+// The WebAdmin group (Defaults menu) shows the version: "UTComp (SHOv2)" for the
+// package UTCompSHOv2. It is only a label there, so it can change with each version.
 static function FillPlayInfo (PlayInfo PlayInfo)
 {
-	PlayInfo.AddClass(Default.Class);
-    PlayInfo.AddSetting("UTComp Settings", "EnableBrightSkinsMode", "Brightskins Mode", 1, 1, "Select", "0;Disabled;1;Epic Style;2;BrighterEpic Style;3;UTComp Style ");
-    PlayInfo.AddSetting("UTComp Settings", "EnableHitSoundsMode", "Hitsounds Mode", 1, 1, "Select", "0;Disabled;1;Line Of Sight;2;Everywhere");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableWarmup", "Enable Warmup", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableDoubleDamage", "Enable Double Damage", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableAutoDemoRec", "Enable Serverside Demo-Recording", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableTeamOverlay", "Enable Team Overlay", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableEnhancedNetcode", "Enable Enhanced Netcode", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "ServerMaxPlayers", "Voting Max Players",255, 1, "Text","2;0:32",,True,True);
-    PlayInfo.AddSetting("UTComp Settings", "NumGrenadesOnSpawn", "Number of grenades on spawn",255, 1, "Text","2;0:32",,True,True);
-    PlayInfo.AddSetting("UTComp Settings", "MaxMultiDodges", "Number of additional dodges",255, 1, "Text","2;0:99",);
-    PlayInfo.AddSetting("UTComp Settings", "MinNetSpeed", "Minimum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
-    PlayInfo.AddSetting("UTComp Settings", "MaxNetSpeed", "Maximum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
-    PlayInfo.AddSetting("UTComp Settings", "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
-    PlayInfo.AddSetting("UTComp Settings", "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.3:1.0",);
-    PlayInfo.AddSetting("UTComp Settings", "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
-    PlayInfo.AddSetting("UTComp Settings", "NetMoveDelta", "Seconds between player move updates (0 = off, 0.011 = 3374 rate)",255, 1, "Text","8;0.0:0.05",);
+    local string Group, Package;
 
-    PlayInfo.AddSetting("UTComp Settings", "bEnableVoting", "Enable Voting", 1, 1, "Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableWarmupVoting", "Allow players to vote on Warmup setting", 1, 1,"Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableHitsoundsVoting", "Allow players to vote on Hitsounds settings", 1, 1,"Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableTeamOverlayVoting", "Allow players to vote on team overlay setting", 1, 1,"Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableEnhancedNetcodeVoting", "Allow players to vote on enhanced netcode setting", 1, 1,"Check");
-    PlayInfo.AddSetting("UTComp Settings", "bEnableMapVoting", "Allow players to vote for map changes", 1, 1,"Check");
-    PlayInfo.AddSetting("UTComp Settings", "WarmupTime", "Warmup Time",1, 1, "Text","0;0:1800",,True,True);
+    Package = string(default.Class);
+    Package = Left(Package, InStr(Package, "."));
+    if (Left(Package, 6) ~= "UTComp" && Len(Package) > 6)
+        Group = "UTComp (" $ Mid(Package, 6) $ ")";
+    else
+        Group = "UTComp (" $ Package $ ")";
+
+	PlayInfo.AddClass(Default.Class);
+    PlayInfo.AddSetting(Group, "EnableBrightSkinsMode", "Brightskins Mode", 1, 1, "Select", "0;Disabled;1;Epic Style;2;BrighterEpic Style;3;UTComp Style ");
+    PlayInfo.AddSetting(Group, "EnableHitSoundsMode", "Hitsounds Mode", 1, 1, "Select", "0;Disabled;1;Line Of Sight;2;Everywhere");
+    PlayInfo.AddSetting(Group, "bEnableWarmup", "Enable Warmup", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "bEnableDoubleDamage", "Enable Double Damage", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "bEnableAutoDemoRec", "Enable Serverside Demo-Recording", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "bEnableTeamOverlay", "Enable Team Overlay", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "bEnableEnhancedNetcode", "Enable Enhanced Netcode", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "ServerMaxPlayers", "Voting Max Players",255, 1, "Text","2;0:32",,True,True);
+    PlayInfo.AddSetting(Group, "NumGrenadesOnSpawn", "Number of grenades on spawn",255, 1, "Text","2;0:32",,True,True);
+    PlayInfo.AddSetting(Group, "MaxMultiDodges", "Number of additional dodges",255, 1, "Text","2;0:99",);
+    PlayInfo.AddSetting(Group, "MinNetSpeed", "Minimum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
+    PlayInfo.AddSetting(Group, "MaxNetSpeed", "Maximum NetSpeed for Clients",255, 1, "Text","0;0:100000",);
+    PlayInfo.AddSetting(Group, "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
+    PlayInfo.AddSetting(Group, "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.3:1.0",);
+    PlayInfo.AddSetting(Group, "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
+    PlayInfo.AddSetting(Group, "NetMoveDelta", "Seconds between player move updates (0 = off, 0.011 = 3374 rate)",255, 1, "Text","8;0.0:0.05",);
+    PlayInfo.AddSetting(Group, "NetcodeDebugLog", "Netcode debug log (files in UserLogs)",255, 1, "Select", "0;Off;1;Problems only;2;Every shot");
+
+    PlayInfo.AddSetting(Group, "bEnableVoting", "Enable Voting", 1, 1, "Check");
+    PlayInfo.AddSetting(Group, "bEnableBrightskinsVoting", "Allow players to vote on Brightskins settings", 1, 1,"Check");
+    PlayInfo.AddSetting(Group, "bEnableWarmupVoting", "Allow players to vote on Warmup setting", 1, 1,"Check");
+    PlayInfo.AddSetting(Group, "bEnableHitsoundsVoting", "Allow players to vote on Hitsounds settings", 1, 1,"Check");
+    PlayInfo.AddSetting(Group, "bEnableTeamOverlayVoting", "Allow players to vote on team overlay setting", 1, 1,"Check");
+    PlayInfo.AddSetting(Group, "bEnableEnhancedNetcodeVoting", "Allow players to vote on enhanced netcode setting", 1, 1,"Check");
+    PlayInfo.AddSetting(Group, "bEnableMapVoting", "Allow players to vote for map changes", 1, 1,"Check");
+    PlayInfo.AddSetting(Group, "WarmupTime", "Warmup Time",1, 1, "Text","0;0:1800",,True,True);
 
 
     PlayInfo.PopClass();
@@ -1160,6 +1193,7 @@ static event string GetDescriptionText(string PropName)
         case "PawnCollisionHistoryLength": return "How far back, in seconds, the enhanced netcode can rewind players to check a hit. Shooters with more ping than this are only compensated up to it. 0.35 (350 ms) is the usual value; from 0.3 to 1.0 (projectiles are moved ahead up to 0.275 s and need that much history). Applies from the next map.";
         case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0.1 is the default (as in WSUTComp); 0 turns it off; up to 1.0. Applies from the next map.";
         case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0.011 (the default) is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). 0 keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
+        case "NetcodeDebugLog": return "Writes the enhanced netcode's Instagib rifle (SSR) shots to a file per map in the server's UserLogs folder (next to System), named UTCompNetcode_PORT_MAP_DATE_TIME.log. Problems only: unregs, ghost hits, refused shots, shots fired with the server's aim, pings above the rewind limit and hits on players behind cover, plus a summary per player at the end of the map (a few KB per map). Every shot: also all other shots, about 200 bytes each (several MB per busy hour). The server never deletes these files. Applies from the next map.";
     }
 	return Super.GetDescriptionText(PropName);
 }

@@ -14,6 +14,11 @@ var vector BelievedHitLocation;
 var float averdt;
 var bool bFirstGo;
 
+// Netcode debug log (see ReportShot): the shot being fired
+var byte LogStamp;                    // the time stamp its client sent
+var float LogHeldBack;                // how long the server held it back (game seconds)
+var bool bLogClientAim, bLogClientEye; // fired along the client's aim, from the client's eye
+
 // A hit beyond the first player of a pass-through beam, see TracePassThrough
 struct PassHit
 {
@@ -128,6 +133,143 @@ function DamagePassThroughHit(PassHit H, vector X)
         H.Other.TakeDamage(Damage, Instigator, H.PawnHitLocation, Momentum*X, DamageTypeHeadShot);
     else
         H.Other.TakeDamage(Damage, Instigator, H.PawnHitLocation, Momentum*X, DamageType);
+}
+
+// Netcode debug log (see UTComp_NetcodeLog): reports a shot the server has just
+// checked to the server's log (MutUTComp.NetcodeLog), to the shooter if they log,
+// and to each player it hit if they log. DoTrace calls it once the copies are no
+// longer rewound. Start and X: where the beam started and its direction; Other:
+// what the check hit first; Ghost: how far that player really was from where
+// their rewound copy was hit; UsedDT: the rewind the hit was found at; Extra: the
+// players hit behind the first. Nothing is done for bots, or when nobody logs.
+function ReportShot(vector Start, vector X, Actor Other, float Ghost, float UsedDT, array<PassHit> Extra)
+{
+    local MutUTComp M;
+    local UTComp_NetcodeLog L;
+    local PlayerController PC;
+    local BS_xPlayer Shooter, V;
+    local PlayerReplicationInfo PRI;
+    local array<Pawn> Hits;
+    local array<int> HitGhost;
+    local array<byte> HitCover;
+    local PawnCollisionCopy PCC;
+    local bool bAnyVictimLogs, bBelievedFound, bCover, bCapped;
+    local int i, n, PingMs, Loss, MissedBy, MaxGhost;
+    local float TD;
+    local vector D;
+    local string Behind, Line;
+    local byte Problems;
+    local UTComp_NetcodeLog.ShotFacts F;
+
+    if (Instigator == None)
+        return;
+    PC = PlayerController(Instigator.Controller);
+    PRI = Instigator.PlayerReplicationInfo;
+    if (PC == None || PRI == None)
+        return;
+    M = NewNet_SuperShockRifle(Weapon).M;
+    if (M != None)
+        L = M.NetcodeLog;
+    Shooter = BS_xPlayer(PC);
+
+    // The players hit: the first, then the ones behind it
+    if (Pawn(Other) != None && Other != Instigator)
+    {
+        Hits[0] = Pawn(Other);
+        HitGhost[0] = int(Ghost);
+    }
+    for (i = 0; i < Extra.Length; i++)
+    {
+        if (Pawn(Extra[i].Other) == None)
+            continue;
+        n = Hits.Length;
+        Hits[n] = Pawn(Extra[i].Other);
+        HitGhost[n] = int(VSize(Extra[i].PawnHitLocation - Extra[i].HitLocation));
+    }
+    for (i = 0; i < Hits.Length; i++)
+    {
+        V = BS_xPlayer(Hits[i].Controller);
+        if (V != None && V.bNetcodeLogOn)
+            bAnyVictimLogs = true;
+    }
+    if (L == None && (Shooter == None || !Shooter.bNetcodeLogOn) && !bAnyVictimLogs)
+        return;
+
+    // Behind cover: neither their middle nor their eyes can be seen from where the
+    // beam started, where they really are
+    for (i = 0; i < Hits.Length; i++)
+    {
+        HitCover[i] = 0;
+        if (!Weapon.FastTrace(Hits[i].Location, Start) && !Weapon.FastTrace(Hits[i].Location + Hits[i].EyePosition(), Start))
+        {
+            HitCover[i] = 1;
+            bCover = true;
+        }
+        if (Hits[i] == BelievedHitActor)
+            bBelievedFound = true;
+        MaxGhost = Max(MaxGhost, HitGhost[i]);
+        if (i > 0)
+        {
+            if (Behind != "")
+                Behind = Behind $ ",";
+            Behind = Behind $ class'UTComp_NetcodeLog'.static.BehindText(Hits[i], HitGhost[i], HitCover[i] != 0);
+        }
+    }
+
+    if (M != None)
+        bCapped = PingDT > FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0);
+
+    // The player the shooter saw hit but the check missed: how far the beam passed
+    // from their middle, with their copy rewound as far as the shooter's ping
+    MissedBy = -1;
+    if (bLogClientAim && bBelievesHit && !bBelievedFound && Pawn(BelievedHitActor) != None && M != None)
+    {
+        for (PCC = M.PCC; PCC != None; PCC = PCC.Next)
+            if (PCC.CopiedPawn == BelievedHitActor)
+            {
+                PCC.TimeTravelPawn(PingDT);
+                D = PCC.Location - Start;
+                MissedBy = int(VSize(D - (D dot X) * X));
+                PCC.TurnOffCollision();
+                break;
+            }
+    }
+
+    Problems = class'UTComp_NetcodeLog'.static.ShotProblems(bLogClientAim, bBelievesHit, bBelievedFound, Hits.Length > 0, bCapped, bCover);
+
+    // The rewind is in game time, which runs Level.TimeDilation times as fast as real time
+    TD = FMax(Level.TimeDilation, 0.01);
+    PingMs = 4 * PRI.Ping;
+    Loss = PRI.PacketLoss;
+    F.Stamp = LogStamp;
+    F.PingMs = PingMs;
+    F.Loss = Loss;
+    F.RewindMs = class'UTComp_NetcodeLog'.static.MsOf(UsedDT / TD);
+    F.RetryMs = class'UTComp_NetcodeLog'.static.MsOf((UsedDT - PingDT) / TD);
+    F.HeldMs = class'UTComp_NetcodeLog'.static.MsOf(LogHeldBack / TD);
+    F.bClientAim = bLogClientAim;
+    F.bClientEye = bLogClientEye;
+    F.bBelievesHit = bBelievesHit;
+    F.Believed = BelievedHitActor;
+    F.Hit = Other;
+    F.Ghost = int(Ghost);
+    F.bCover = Hits.Length > 0 && Hits[0] == Other && HitCover[0] != 0;
+    F.MissedBy = MissedBy;
+    F.Behind = Behind;
+    F.Problems = Problems;
+    Line = class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F);
+
+    if (L != None)
+        L.ServerShot(PRI, Problems, Line, Hits.Length > 0, PingMs, Loss, MaxGhost);
+    if (Shooter != None && Shooter.bNetcodeLogOn)
+        Shooter.ClientNetcodeVerdict(LogStamp, Problems, Line);
+    for (i = 0; i < Hits.Length; i++)
+    {
+        V = BS_xPlayer(Hits[i].Controller);
+        if (V != None && V.bNetcodeLogOn)
+            V.ClientNetcodeHitBy(HitCover[i] != 0, class'UTComp_NetcodeLog'.static.HitByLine(Level, PRI, PingMs,
+                class'UTComp_NetcodeLog'.static.MsOf(UsedDT / TD), HitGhost[i], HitCover[i] != 0));
+    }
 }
 
 function PlayFiring()
@@ -300,6 +442,13 @@ function DoTrace(Vector Start, Rotator Dir)
         }
         UnTimeTravel();
 
+        if (ReflectNum == 0)
+        {
+            // PawnHitLocation is HitLocation moved from the rewound copy onto the player
+            ReportShot(Start, X, Other, VSize(PawnHitLocation - HitLocation), UsedDT, Extra);
+            LogHeldBack = 0;
+        }
+
         if ( Other != None && (Other != Instigator || ReflectNum > 0) )
         {
             if (bReflective && Other.IsA('xPawn') && xPawn(Other).CheckReflect(PawnHitLocation, RefNormal, DamageMin*0.25))
@@ -397,6 +546,8 @@ function DoFireEffect()
 
     Instigator.MakeNoise(1.0);
 
+    bLogClientAim = bUseReplicatedRot;
+    bLogClientEye = bUseReplicatedRot && bUseReplicatedInfo;
     if(bUseReplicatedRot)
     {
         // The client's aim is always used; its eye position only if it passed

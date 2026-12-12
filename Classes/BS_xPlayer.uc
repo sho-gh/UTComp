@@ -105,6 +105,10 @@ var int VehiclePingMS;
 // When each of the stock LastBroadcastString lines was sent (see AllowTextMessage)
 var float LastBroadcastStringTime[4];
 
+// Netcode debug log (see UTComp_NetcodeLog)
+var bool bNetcodeLogOn;            // server: this player logs, so send them verdicts and hits
+var UTComp_NetcodeLog NetcodeLog;  // client: this player's log, while it is on
+
 replication
 {
     reliable if (bNetDirty && Role == ROLE_Authority)
@@ -114,7 +118,9 @@ replication
     reliable if (Role==Role_Authority)
         StartDemo, NotifyEndWarmup, SetClockTime, NotifyRestartMap, SetClockTimeOnly, SetEndTimeOnly;
     reliable if(Role<Role_Authority)
-        SetbStats, TurnOffNetCode, ServerSetEyeHeightAlgorithm;
+        SetbStats, TurnOffNetCode, ServerSetEyeHeightAlgorithm, ServerSetNetcodeLog;
+    reliable if (Role == ROLE_Authority)
+        ClientNetcodeVerdict, ClientNetcodeHitBy;
     unreliable if(Role<Role_Authority)
         ServerNextPlayer, ServerGoToPlayer, ServerFindNextNode,
         serverfindprevnode, servergotonode, ServerGoToWepBase, speclockRed, speclockBlue, CallVote;
@@ -394,6 +400,7 @@ simulated function InitializeStuff()
     SetShowSelf(class'UTComp_ClientSettings'.static.Get().bShowSelfInTeamOverlay);
     SetBStats(class'UTComp_Scoreboard'.default.bDrawStats || class'UTComp_ScoreBoard'.default.bOverrideDisplayStats);
     SetEyeHeightAlgorithm(class'UTComp_ClientSettings'.static.Get().bUseNewEyeHeightAlgorithm);
+    SetNetcodeLog(class'UTComp_ClientSettings'.static.Get().bNetcodeDebugLog);
 
     if(class'UTComp_ClientSettings'.static.Get().bFirstRun)
     {
@@ -2650,6 +2657,77 @@ function SetEyeHeightAlgorithm(bool B) {
     ServerSetEyeHeightAlgorithm(B);
 }
 
+// Turns this player's netcode debug log (F5 > Misc) on or off, here and on the
+// server. Called at the start of every map and from the menu. Only a network
+// client writes the file; the server then sends it the verdicts and hits.
+function SetNetcodeLog(bool bOn)
+{
+    if (Level.NetMode == NM_Client)
+    {
+        if (bOn && NetcodeLog == None)
+        {
+            NetcodeLog = Spawn(class'UTComp_NetcodeLog');
+            if (NetcodeLog != None)
+            {
+                NetcodeLog.OpenClient(self);
+                ClientMessage("UTComp netcode debug log is on: UserLogs\\" $ NetcodeLog.FileName $ ".log (untick it in F5 > Misc to stop)");
+            }
+        }
+        else if (!bOn)
+            CloseNetcodeLog();
+    }
+    ServerSetNetcodeLog(bOn);
+}
+
+function ServerSetNetcodeLog(bool bOn)
+{
+    bNetcodeLogOn = bOn;
+}
+
+// Writes the summary and closes the file (.tmp becomes .log)
+simulated function CloseNetcodeLog()
+{
+    if (NetcodeLog != None)
+    {
+        NetcodeLog.Finish();
+        NetcodeLog = None;
+    }
+}
+
+// An Instagib rifle shot this game sends (NewNet_SuperShockRifle.NewNet_ClientStartFire)
+simulated function NetcodeLogShot(byte Stamp, rotator View, rotator Sent, bool bBelievesHit, Actor Believed)
+{
+    local int Loss;
+
+    if (NetcodeLog == None)
+        return;
+    if (PlayerReplicationInfo != None)
+        Loss = PlayerReplicationInfo.PacketLoss;
+    NetcodeLog.ClientShot(Stamp, View, Sent, bBelievesHit, Believed, class'UTComp_NetcodeLog'.static.MsOf(ExactPing), Loss);
+}
+
+// The server's verdict on one of this player's shots, sent only while they log
+// (see NewNet_SuperShockBeamFire.ReportShot)
+simulated function ClientNetcodeVerdict(byte Stamp, byte Problems, string Line)
+{
+    if (NetcodeLog != None)
+        NetcodeLog.ClientVerdict(Stamp, Problems, Line);
+}
+
+// A shot that hit this player, sent only while they log
+simulated function ClientNetcodeHitBy(bool bCover, string Line)
+{
+    if (NetcodeLog != None)
+        NetcodeLog.ClientHitBy(bCover, Line);
+}
+
+// The map is changing: close the netcode debug log
+event PreClientTravel()
+{
+    CloseNetcodeLog();
+    Super.PreClientTravel();
+}
+
 function TurnOffNetCode()
 {
     local inventory inv;
@@ -2850,6 +2928,7 @@ simulated function Destroyed()
 
     if(Role == ROLE_Authority)
         PRI = PlayerReplicationInfo;
+    CloseNetcodeLog();
     Super.Destroyed();
     DestroyUTCompReplicationInfos(PRI);
 }

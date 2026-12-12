@@ -38,16 +38,50 @@ function DisableNet()
 {
     NewNet_SuperShockBeamFire(FireMode[0]).bUseEnhancedNetCode = false;
     NewNet_SuperShockBeamFire(FireMode[0]).PingDT = 0.00;
-    ClearClientAim();
+    ClearClientAim("enhanced netcode turned off");
 }
 
-// Forgets the aim and position a client sent for a shot that hasn't fired.
+// Forgets the aim and position a client sent for a shot that hasn't fired, and
+// reports that shot to the netcode debug log as dropped, for the reason Why.
 // Only mode 0 fires; mode 1 is the zoom.
-function ClearClientAim()
+function ClearClientAim(string Why)
+{
+    if (bNewNetDelayed || NewNet_SuperShockBeamFire(FireMode[0]).bUseReplicatedRot)
+        ReportRefused(NewNet_SuperShockBeamFire(FireMode[0]).LogStamp, "dropped before it fired: " $ Why);
+    ForgetClientAim();
+}
+
+function ForgetClientAim()
 {
     bNewNetDelayed = false;
     NewNet_SuperShockBeamFire(FireMode[0]).bUseReplicatedInfo = false;
     NewNet_SuperShockBeamFire(FireMode[0]).bUseReplicatedRot = false;
+}
+
+// Netcode debug log (see UTComp_NetcodeLog): a shot a player's game sent that the
+// server doesn't fire, for the server's log and the shooter's
+function ReportRefused(byte Stamp, string Reason)
+{
+    local BS_xPlayer P;
+    local UTComp_NetcodeLog L;
+    local string Line;
+
+    if (Instigator == None || PlayerController(Instigator.Controller) == None)
+        return;
+    if (M == None)
+        foreach DynamicActors(class'MutUTComp', M)
+            break;
+    if (M != None)
+        L = M.NetcodeLog;
+    P = BS_xPlayer(Instigator.Controller);
+    if (L == None && (P == None || !P.bNetcodeLogOn))
+        return;
+
+    Line = class'UTComp_NetcodeLog'.static.RefusedLine(Level, Instigator.PlayerReplicationInfo, Stamp, Reason);
+    if (L != None)
+        L.ServerRefused(Instigator.PlayerReplicationInfo, Line);
+    if (P != None && P.bNetcodeLogOn)
+        P.ClientNetcodeVerdict(Stamp, class'UTComp_NetcodeLog'.static.RefusedFlag(), Line);
 }
 
 // The engine starts a held-back shot through here (AWeapon::TickAuthoritative) once
@@ -61,6 +95,7 @@ function ServerStartFire(byte Mode)
     if (bNewNetDelayed && Mode == DelayedMode && !FireMode[Mode].bServerDelayStartFire) {
         bNewNetDelayed = false;
         NewNet_SuperShockBeamFire(FireMode[Mode]).PingDT += M.ClientTimeStamp - DelayStamp;
+        NewNet_SuperShockBeamFire(FireMode[Mode]).LogHeldBack = M.ClientTimeStamp - DelayStamp;
     }
 }
 
@@ -69,7 +104,7 @@ simulated function BringUp(optional Weapon PrevWeapon)
     // A weapon that changes hands must not fire its new owner's first shot from
     // what the last owner's client sent
     if (Role == ROLE_Authority) {
-        ClearClientAim();
+        ClearClientAim("weapon brought up again");
     }
 
     if (PlayerController(Instigator.Controller) != None) {
@@ -212,6 +247,10 @@ simulated event NewNet_ClientStartFire(int Mode)
                 b=true;
             }
 
+            // Netcode debug log, if this player writes one
+            if (BS_xPlayer(Pawn(Owner).Controller) != None)
+                BS_xPlayer(Pawn(Owner).Controller).NetcodeLogShot(Stamp, Pawn(Owner).Controller.Rotation, AimRot, b, A);
+
             NewNet_ServerStartFire(Mode, stamp, T.DT, R, V,b,A);
         }
     } else {
@@ -333,10 +372,13 @@ simulated function bool StartFire(int Mode)
 function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, ReplicatedRotator R, ReplicatedVector V, bool bBelievesHit, actor A/*, bool bBelievesHit, ReplicatedVector BelievedHLDelta, Actor A, vector HN, vector HL*/)
 {
 	if ((Instigator != None) && (Instigator.Weapon != self)) {
-		if ( Instigator.Weapon == None )
+		if ( Instigator.Weapon == None ) {
+			ReportRefused(ClientTimeStamp, "the server had no weapon in this player's hands");
 			Instigator.ServerChangedWeapon(None,self);
-		else
+		} else {
+			ReportRefused(ClientTimeStamp, "the server had another weapon in this player's hands (" $ Instigator.Weapon.Class.Name $ ")");
 			Instigator.Weapon.SynchronizeWeapon(self);
+		}
 		return;
 	}
 
@@ -363,7 +405,9 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, Repli
 
     // Saved before the refire test, so a shot the server holds back keeps them too.
     // The aim is always the client's; its eye position only when it is believable.
-    ClearClientAim();
+    ClearClientAim("the next shot arrived first");
+    NewNet_SuperShockBeamFire(FireMode[Mode]).LogStamp = ClientTimeStamp;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).LogHeldBack = 0;
     NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.X = V.X;
     NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Y = V.Y;
     NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Z = V.Z;
@@ -381,7 +425,8 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, Repli
         DelayedMode = Mode;
         DelayStamp = M.ClientTimeStamp;
 	} else {
-        ClearClientAim();
+        ReportRefused(ClientTimeStamp, "not allowed to fire on the server (no ammo)");
+        ForgetClientAim();
 		ClientForceAmmoUpdate(Mode, AmmoAmount(Mode));
     }
 }
