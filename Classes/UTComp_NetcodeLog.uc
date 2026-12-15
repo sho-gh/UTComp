@@ -60,6 +60,7 @@ struct ShotFacts
     var int Ghost;                 // if Hit is a player: uu between the rewound hit and the player
     var bool bCover;               // if Hit is a player: behind cover where they really were
     var int MissedBy;              // -1, or how far the beam passed from Believed (uu)
+    var int TargetPingMs, TargetLoss;  // TargetPingMs -1, or Believed's ping (ms) and packet loss (%) on an unreg
     var string Behind;             // the players hit behind Hit (pass-through)
     var byte Problems;             // PROB_ flags
 };
@@ -130,6 +131,7 @@ function WriteLegend()
     Logf("held = ms the server held the shot back for the refire time; aim, eye = whether the client's aim and eye position were used;");
     Logf("saw = what the shooter's screen showed; hit = what the server's check hit; behind = players hit behind the first (pass-through);");
     Logf("ghost = uu between where a player was hit (rewound) and where they really were; missedby = uu between the beam and the centre of the player the shooter saw hit (a player is about 25 uu in radius, 44 uu in half-height);");
+    Logf("targetping, targetpl = on an unreg, the ping (ms) and packet loss (%) of the player the shooter saw hit;");
     Logf("cover = the player hit was behind cover where they really were.");
     Logf("Problems: UNREG = the shooter saw a hit, the server missed; GHOSTHIT = the shooter saw a miss, the server hit; REFUSED = the server didn't fire it;");
     Logf("SERVERAIM = the server fired with its own aim; CAPPED = ping above the rewind limit; COVER = a player hit was behind cover.");
@@ -351,6 +353,8 @@ static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, Shot
     }
     if (F.MissedBy >= 0)
         S = S $ " missedby=" $ F.MissedBy;
+    if (F.TargetPingMs >= 0)
+        S = S $ " targetping=" $ F.TargetPingMs $ " targetpl=" $ F.TargetLoss;
     if (F.Behind != "")
         S = S $ " behind=" $ F.Behind;
     if (F.Problems != 0)

@@ -148,7 +148,7 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     local UTComp_NetcodeLog L;
     local PlayerController PC;
     local BS_xPlayer Shooter, V;
-    local PlayerReplicationInfo PRI;
+    local PlayerReplicationInfo PRI, TargetPRI;
     local array<Pawn> Hits;
     local array<int> HitGhost;
     local array<byte> HitCover;
@@ -219,20 +219,23 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     if (M != None)
         bCapped = PingDT > FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0);
 
-    // The player the shooter saw hit but the check missed: how far the beam passed
-    // from their middle, with their copy rewound as far as the shooter's ping
+    // The player the shooter saw hit but the check missed: their own ping and packet
+    // loss, and how far the beam passed from their middle, with their copy rewound
+    // as far as the shooter's ping
     MissedBy = -1;
-    if (bLogClientAim && bBelievesHit && !bBelievedFound && Pawn(BelievedHitActor) != None && M != None)
+    if (bLogClientAim && bBelievesHit && !bBelievedFound && Pawn(BelievedHitActor) != None)
     {
-        for (PCC = M.PCC; PCC != None; PCC = PCC.Next)
-            if (PCC.CopiedPawn == BelievedHitActor)
-            {
-                PCC.TimeTravelPawn(PingDT);
-                D = PCC.Location - Start;
-                MissedBy = int(VSize(D - (D dot X) * X));
-                PCC.TurnOffCollision();
-                break;
-            }
+        TargetPRI = Pawn(BelievedHitActor).PlayerReplicationInfo;
+        if (M != None)
+            for (PCC = M.PCC; PCC != None; PCC = PCC.Next)
+                if (PCC.CopiedPawn == BelievedHitActor)
+                {
+                    PCC.TimeTravelPawn(PingDT);
+                    D = PCC.Location - Start;
+                    MissedBy = int(VSize(D - (D dot X) * X));
+                    PCC.TurnOffCollision();
+                    break;
+                }
     }
 
     Problems = class'UTComp_NetcodeLog'.static.ShotProblems(bLogClientAim, bBelievesHit, bBelievedFound, Hits.Length > 0, bCapped, bCover);
@@ -255,6 +258,12 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     F.Ghost = int(Ghost);
     F.bCover = Hits.Length > 0 && Hits[0] == Other && HitCover[0] != 0;
     F.MissedBy = MissedBy;
+    F.TargetPingMs = -1;
+    if (TargetPRI != None)
+    {
+        F.TargetPingMs = 4 * TargetPRI.Ping;
+        F.TargetLoss = TargetPRI.PacketLoss;
+    }
     F.Behind = Behind;
     F.Problems = Problems;
     Line = class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F);
