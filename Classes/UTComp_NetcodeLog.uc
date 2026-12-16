@@ -30,6 +30,8 @@ const PROB_COVER = 32;    // a player it hit was behind cover where they really 
 var bool bServer;        // the server's log (else a player's)
 var byte Detail;         // server: 1 = problems only, 2 = every shot
 var string FileName;     // as opened, without the extension
+var MutUTComp Mut;       // server: for the settings in the header
+var bool bHeaderWritten; // server: the header waits for the game speed (see OpenServer)
 
 // Server: counts per player for the summary at the end of the map
 struct PlayerCounts
@@ -73,23 +75,50 @@ const MAX_PENDING = 32;
 //==========================
 
 // The server's log for this map. Detail: 1 = problems only, 2 = every shot.
+// The header waits a second, or for the first line before that: mutators
+// listed after UTComp (such as Game Speed) set the game up after this runs.
 function OpenServer(MutUTComp M, byte NewDetail)
 {
-    local string S;
-
     bServer = true;
+    Mut = M;
     Detail = NewDetail;
     FileName = "UTCompNetcode_" $ Level.Game.GetServerPort() $ "_" $ MapFileName(Level) $ "_" $ DateStamp(Level);
     OpenLog(FileName, "log");
+    SetTimer(1.0, false);
+}
+
+function Timer()
+{
+    WriteServerHeader();
+}
+
+// The NewNet history and the shooter's ping are counted in game time, which runs
+// Level.TimeDilation (1.1 x game speed) times as fast as real time; the log
+// gives real ms, as the scoreboard does
+function WriteServerHeader()
+{
+    local string S;
+    local float TD, Limit;
+
+    if (bHeaderWritten)
+        return;
+    bHeaderWritten = true;
+    TD = FMax(Level.TimeDilation, 0.01);
 
     Logf("UTComp netcode debug log (server), " $ PackageName() $ ", engine " $ Level.EngineVersion);
     S = "Map " $ MapFileName(Level) $ ", " $ DateText(Level);
     if (Level.Game.GameReplicationInfo != None)
         S = S $ ", server \"" $ Level.Game.GameReplicationInfo.ServerName $ "\"";
     Logf(S $ ", port " $ Level.Game.GetServerPort());
-    Logf("Settings: SSR fire rate " $ M.InstaFireRate $ " s, rewind limit " $ MsOf(FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0))
-        $ " ms, pass-through " $ M.bSSRPassThrough $ ", move updates every " $ MsOf(M.NetMoveDelta) $ " ms (0 = stock), slope clearance "
-        $ M.SlopeClearance $ ", server tick rate " $ ConsoleCommand("get IpDrv.TcpNetDriver NetServerMaxTickRate"));
+    if (Mut != None)
+    {
+        Limit = FClamp(Mut.PawnCollisionHistoryLength, 0.3, 1.0);
+        Logf("Settings: game speed " $ Level.Game.GameSpeed $ " (game time runs " $ TD $ " x real time), rewind limit "
+            $ MsOf(Limit / TD) $ " ms of real ping (" $ Limit $ " s of game time), SSR fire rate " $ Mut.InstaFireRate
+            $ " s of game time, pass-through " $ Mut.bSSRPassThrough $ ", move updates every " $ MsOf(Mut.NetMoveDelta)
+            $ " ms (0 = stock), slope clearance " $ Mut.SlopeClearance $ ", server tick rate "
+            $ ConsoleCommand("get IpDrv.TcpNetDriver NetServerMaxTickRate"));
+    }
     if (Detail >= 2)
         Logf("Detail: every shot");
     else
@@ -127,7 +156,7 @@ function OpenClient(PlayerController PC)
 
 function WriteLegend()
 {
-    Logf("ping = ms (as on the scoreboard); pl = packet loss %; rewind = how far back the server checked (ms); retry = the 10 ms retry that found the hit (ms);");
+    Logf("All ms are real time. ping = ms (as on the scoreboard); pl = packet loss %; rewind = how far back the server checked (ms); retry = the 10 ms retry that found the hit (ms);");
     Logf("held = ms the server held the shot back for the refire time; aim, eye = whether the client's aim and eye position were used;");
     Logf("saw = what the shooter's screen showed; hit = what the server's check hit; behind = players hit behind the first (pass-through);");
     Logf("ghost = uu between where a player was hit (rewound) and where they really were; missedby = uu between the beam and the centre of the player the shooter saw hit (a player is about 25 uu in radius, 44 uu in half-height);");
@@ -141,7 +170,10 @@ function WriteLegend()
 function Finish()
 {
     if (bServer)
+    {
+        WriteServerHeader();
         WriteServerSummary();
+    }
     else
         WriteClientSummary();
     Destroy(); // FileLog closes the file when destroyed
@@ -179,7 +211,10 @@ function ServerShot(PlayerReplicationInfo PRI, byte Problems, string Line, bool 
     Counts[i].GhostMax = Max(Counts[i].GhostMax, Ghost);
 
     if (Problems != 0 || Detail >= 2)
+    {
+        WriteServerHeader();
         Logf(Line);
+    }
 }
 
 // A shot the server didn't fire. Always written.
@@ -190,6 +225,7 @@ function ServerRefused(PlayerReplicationInfo PRI, string Line)
     i = CountsFor(PRI);
     if (i >= 0)
         Counts[i].Refused++;
+    WriteServerHeader();
     Logf(Line);
 }
 
