@@ -217,7 +217,7 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     }
 
     if (M != None)
-        bCapped = PingDT > FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0);
+        bCapped = PingDT > M.RewindLimit();
 
     // The player the shooter saw hit but the check missed: their own ping and packet
     // loss, and how far the beam passed from their middle, with their copy rewound

@@ -112,7 +112,7 @@ function WriteServerHeader()
     Logf(S $ ", port " $ Level.Game.GetServerPort());
     if (Mut != None)
     {
-        Limit = FClamp(Mut.PawnCollisionHistoryLength, 0.3, 1.0);
+        Limit = Mut.RewindLimit();
         Logf("Settings: game speed " $ Level.Game.GameSpeed $ " (game time runs " $ TD $ " x real time), rewind limit "
             $ MsOf(Limit / TD) $ " ms of real ping (" $ Limit $ " s of game time), SSR fire rate " $ Mut.InstaFireRate
             $ " s of game time, pass-through " $ Mut.bSSRPassThrough $ ", move updates every " $ MsOf(Mut.NetMoveDelta)

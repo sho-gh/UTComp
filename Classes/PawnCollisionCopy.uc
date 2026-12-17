@@ -31,8 +31,8 @@ struct PawnHistoryElement
 
 var array<PawnHistoryElement> PawnHistory;
 
-//Furthest we will allow backtracking: MutUTComp.PawnCollisionHistoryLength,
-//set in SetPawn (0.35 s by default)
+//Furthest we will allow backtracking, in game time: MutUTComp.RewindLimit(),
+//set in SetPawn (0.35 s of real time by default)
 var float MaxHistoryLength;
 
 var bool bCrouched;
@@ -59,7 +59,7 @@ function SetPawn(Pawn Other)
         foreach DynamicActors(class'MutUTComp', M)
             break;
     if(M!=None)
-        MaxHistoryLength = FClamp(M.PawnCollisionHistoryLength, 0.3, 1.0); // see MutUTComp
+        MaxHistoryLength = M.RewindLimit();
     CrouchHeight=CopiedPawn.CrouchHeight;
     CrouchRadius=CopiedPawn.CrouchRadius;
     bUseCylinderCollision = CopiedPawn.bUseCylinderCollision;
