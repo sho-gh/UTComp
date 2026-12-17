@@ -58,6 +58,15 @@ var config int MaxNetSpeed;
 // it: rockets and flak are moved ahead up to 0.275 s (MAX_PROJECTILE_FUDGE) and are
 // checked against the history for that long. (Same name as WSUTComp's setting.)
 var config float PawnCollisionHistoryLength;
+// Push Grace: keep a NewNet shot's client fire start when a push its client hadn't
+// seen yet explains the gap (see IsReasonableFireStart). (Same name as WSUTComp's
+// setting.)
+var config bool bPushedFireStartGrace;
+// The slack covers the server's correction throttle (180/NetSpeed s), the tick before
+// the correction is sent and a client frame. The cap bounds how far from the server's
+// eye a claimed fire start may be. From WSUTComp (Calypto), GPLv3.
+const PUSH_GRACE_SLACK = 0.05;
+const PUSH_GRACE_MAX = 160.0;
 // Whether Instagib rifle (SSR) beams pass through players and hit the ones behind
 var config bool bSSRPassThrough;
 // Gap, in units, kept between a falling player and a steep slope they slide on, so
@@ -343,18 +352,42 @@ static function bool IsPredicted(actor A)
 // Whether a NewNet shot may start from the eye position V its client sent. The
 // client's eye is smoothed (steps, crouching, view bob) and the server's isn't, so
 // the height is judged against the range a smoothed eye can be in: up to 35 units
-// sideways and 50 up or down from Location + BaseEyeHeight.
+// sideways and 50 up or down from Location + BaseEyeHeight. ClientLag is the shot's
+// uncapped rewind time (PingDT), about the shooter's round trip.
 // From WSUTComp (Calypto), GPLv3.
-final function bool IsReasonableFireStart(Pawn P, vector V)
+final function bool IsReasonableFireStart(Pawn P, vector V, float ClientLag)
 {
     local vector D;
+    local UTComp_xPawn X;
+    local float Extra;
 
     if(P == None)
         return true;
 
     D = V - P.Location;
     D.Z -= P.BaseEyeHeight;
-    return D.X*D.X + D.Y*D.Y < 1250.0 && Abs(D.Z) < 50.0;
+    if(D.X*D.X + D.Y*D.Y < 1250.0 && Abs(D.Z) < 50.0)
+        return true;
+
+    // Push Grace: a hit that reached the server first pushed the shooter (and put a
+    // walking pawn in falling physics). The client only learns of it from the position
+    // correction, about one round trip later, so a shot fired meanwhile starts where
+    // the client was without the push. Allow for the drift since the push began, if
+    // the client can't have been corrected yet and the start is in sight of the
+    // server's eye.
+    if(!bPushedFireStartGrace)
+        return false;
+    X = UTComp_xPawn(P);
+    if(X == None || Level.TimeSeconds - X.NewNetPushLast > ClientLag + AverDT + PUSH_GRACE_SLACK)
+        return false;
+    Extra = FMin((Level.TimeSeconds - X.NewNetPushStart)
+        * (X.NewNetPushSpeed + X.DodgeSpeedFactor * X.GroundSpeed), PUSH_GRACE_MAX);
+    if(Abs(D.Z) >= 50.0 + Extra)
+        return false;
+    Extra += 35.36;
+    if(D.X*D.X + D.Y*D.Y >= Extra*Extra)
+        return false;
+    return FastTrace(V, P.Location + P.BaseEyeHeight * vect(0,0,1));
 }
 
 // How far back the enhanced netcode can rewind, in game time: the history each
@@ -651,9 +684,6 @@ function PostBeginPlay()
 
         if(mutatorClass~="SpawnGrenades.MutSN")
             return;
-
-        if(mutatorClass~="MutInstaGib" || mutatorClass~="MutZoomInstaGib")
-            TeamGame(Level.Game).TeammateBoost = 1.0;
     }
 
     class'GrenadeAmmo'.default.InitialAmount = NumGrenadesOnSpawn;
@@ -1157,6 +1187,7 @@ static function FillPlayInfo (PlayInfo PlayInfo)
     PlayInfo.AddSetting(Group, "InstaFireRate", "Instagib rifle (SSR) fire rate, seconds between shots",255, 1, "Text","8;0.2:2.0",);
     PlayInfo.AddSetting(Group, "bSSRPassThrough", "Instagib rifle (SSR) beams pass through players", 1, 1, "Check");
     PlayInfo.AddSetting(Group, "PawnCollisionHistoryLength", "Enhanced netcode: most ping it makes up for, in seconds",255, 1, "Text","8;0.3:1.0",);
+    PlayInfo.AddSetting(Group, "bPushedFireStartGrace", "Enhanced netcode: Push Grace (shots fired as a hit pushes you)", 1, 1, "Check");
     PlayInfo.AddSetting(Group, "SlopeClearance", "Steep slope clearance, in units (0 = off)",255, 1, "Text","8;0.0:1.0",);
     PlayInfo.AddSetting(Group, "NetMoveDelta", "Seconds between player move updates (0 = off, 0.011 = 3374 rate)",255, 1, "Text","8;0.0:0.05",);
     PlayInfo.AddSetting(Group, "NetcodeDebugLog", "Netcode debug log (files in UserLogs)",255, 1, "Select", "0;Off;1;Problems only;2;Every shot");
@@ -1202,6 +1233,7 @@ static event string GetDescriptionText(string PropName)
         case "InstaFireRate": return "Seconds between Instagib rifle (SSR) shots, from 0.2 to 2.0. UTComp BoM uses 0.70; the stock game uses 1.1. Needs enhanced netcode: without it, players' own games keep the stock 1.1. Applies from the next map.";
         case "bSSRPassThrough": return "Check this so an Instagib rifle (SSR) beam goes through the players it hits and can hit others behind them. Unchecked, the beam stops at the first player, as in the stock game. Needs enhanced netcode or weapon stats on. Applies from the next map.";
         case "PawnCollisionHistoryLength": return "The most ping, in seconds, the enhanced netcode makes up for when it checks a hit: shooters with more ping are only compensated up to it. Real time, as players' pings are shown: the game speed is taken into account, so 0.35 makes up for 350 ms of ping at any game speed. Allowed: 0.3 to 1.0. Applies from the next map.";
+        case "bPushedFireStartGrace": return "A shot fired just as an enemy's hit pushes the shooter still starts where the shooter was on their own screen, instead of from where the push already moved them on the server, so trades where both shots hit count for both players. Off: such shots start from the pushed position and often miss. Applies to the shock rifle, Instagib rifle (SSR), lightning gun, classic sniper rifle, rockets and flak. On by default (as in WSUTComp). Applies from the next map.";
         case "SlopeClearance": return "Keeps players this far (in units) off steep ramps and terrain they slide down, so a high FPS can't sink them into it (stuck on ramps, or falling through terrain). 0.1 is the default (as in WSUTComp); 0 turns it off; up to 1.0. Applies from the next map.";
         case "NetMoveDelta": return "Shortest time, in seconds, between two move updates each player sends to the server. 0.011 (the default) is the 3374-RC3 rule: about 90 a second at any player count (slower if a player's netspeed is too low). 0 keeps the stock 3369 rule: about 90 updates a second with up to 10 players and bots, about 45 above that. More updates mean smoother, more accurate movement on the server, for a little more server CPU and bandwidth. Applies from the next map.";
         case "NetcodeDebugLog": return "Writes the enhanced netcode's Instagib rifle (SSR) shots to a file per map in the server's UserLogs folder (next to System), named UTCompNetcode_PORT_MAP_DATE_TIME.log. Problems only: unregs, ghost hits, refused shots, shots fired with the server's aim, pings above the rewind limit and hits on players behind cover, plus a summary per player at the end of the map (a few KB per map). Every shot: also all other shots, about 200 bytes each (several MB per busy hour). The server never deletes these files. Applies from the next map.";
@@ -1295,6 +1327,7 @@ defaultproperties
 	MaxNetSpeed=25000
 	InstaFireRate=0.700000
 	PawnCollisionHistoryLength=0.350000
+	bPushedFireStartGrace=True
 	bSSRPassThrough=True
 	SlopeClearance=0.100000
 	NetMoveDelta=0.011000

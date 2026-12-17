@@ -242,7 +242,10 @@ simulated event NewNet_ClientStartFire(int Mode)
 
             NewNet_SuperShockBeamFire(FireMode[mode]).DoInstantFireEffect();
 
-            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*40000.0,Start,true);
+            // Only as far as the shot reaches (TraceRange, which DoClientTrace has just
+            // set from MaxRange), so an enemy past it isn't a believed hit.
+            // From WSUTComp (Calypto), GPLv3.
+            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*NewNet_SuperShockBeamFire(FireMode[mode]).TraceRange,Start,true);
             if (A != None && (A.IsA('xPawn') || A.IsA('Vehicle'))) {
                 b=true;
             }
@@ -413,7 +416,7 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, Repli
     NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Z = V.Z;
     NewNet_SuperShockBeamFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
     NewNet_SuperShockBeamFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
-    NewNet_SuperShockBeamFire(FireMode[Mode]).bUseReplicatedInfo = M.IsReasonableFireStart(Pawn(Owner), NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec);
+    NewNet_SuperShockBeamFire(FireMode[Mode]).bUseReplicatedInfo = M.IsReasonableFireStart(Pawn(Owner), NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec, NewNet_SuperShockBeamFire(FireMode[Mode]).PingDT);
     NewNet_SuperShockBeamFire(FireMode[Mode]).bUseReplicatedRot = true;
 
     if ((FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime) && StartFire(Mode)) {
@@ -439,7 +442,11 @@ simulated function SpawnBeamEffect(vector HitLocation, vector HitNormal, vector 
         Start.Z = Start.Z - 64.0;
     }
 
+    // With no PRI or team, the same beam as in a game without teams.
+    // From WSUTComp (Calypto), GPLv3.
     if (
+        Instigator != None &&
+        Instigator.PlayerReplicationInfo != None &&
         Instigator.PlayerReplicationInfo.Team != None &&
         Instigator.PlayerReplicationInfo.Team.TeamIndex == 1
     ) {

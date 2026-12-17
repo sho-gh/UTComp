@@ -19,7 +19,8 @@ var MutUTComp MNN;
 var bool bSkipNextEffect;
 
 const PROJ_TIMESTEP = 0.0201;
-const MAX_PROJECTILE_FUDGE = 0.075;
+// Must equal the server's catch-up cap, NewNet_RocketLauncher.MAX_PROJECTILE_FUDGE
+const MAX_PROJECTILE_FUDGE = 0.275;
 const SLACK = 0.035;
 
 function PlayFiring()

@@ -243,6 +243,8 @@ function DoFireEffect()
         else
             StartTrace = Instigator.Location + Instigator.EyePosition();
         R=SavedRot;
+        // Not for its aim: it warns the bot being shot at (InstantWarnTarget)
+        AdjustAim(StartTrace, AimError);
         bUseReplicatedInfo=false;
         bUseReplicatedRot=false;
 	}
@@ -369,7 +371,7 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
             else if ( !Other.bWorldGeometry )
             {
 				// Update hit effect except for pawns (blood) other than vehicles.
-               	if ( Other.IsA('Vehicle') || (!Other.IsA('Pawn') && !Other.IsA('HitScanBlockingVolume')) )
+               	if ( WeaponAttachment(Weapon.ThirdPersonActor) != None && (Other.IsA('Vehicle') || (!Other.IsA('Pawn') && !Other.IsA('HitScanBlockingVolume'))) )
 					WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other, HitLocation, HitNormal);
 
                 HitNormal = Vect(0,0,0);
@@ -381,7 +383,8 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
         {
             HitLocation = End;
             HitNormal = Vect(0,0,0);
-			WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other,HitLocation,HitNormal);
+			if ( WeaponAttachment(Weapon.ThirdPersonActor) != None )
+				WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other,HitLocation,HitNormal);
         }
 
         SpawnClientBeamEffect(Start, Dir, HitLocation, HitNormal, ReflectNum);

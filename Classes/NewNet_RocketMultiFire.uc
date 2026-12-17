@@ -5,7 +5,8 @@ var Vector OldInstigatorEyePosition;
 var vector OldXAxis,OldYAxis, OldZAxis;
 var rotator OldAim;
 var float OldLoad;
-const MAX_PROJECTILE_FUDGE = 0.075;
+// Must equal the server's catch-up cap, NewNet_RocketLauncher.MAX_PROJECTILE_FUDGE
+const MAX_PROJECTILE_FUDGE = 0.275;
 
 var class<Projectile> FakeProjectileClass;
 var FakeProjectileManager FPM;

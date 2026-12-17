@@ -566,6 +566,8 @@ function DoFireEffect()
         else
             StartTrace = Instigator.Location + Instigator.EyePosition();
         R=SavedRot;
+        // Not for its aim: it warns the bot being shot at (InstantWarnTarget)
+        AdjustAim(StartTrace, AimError);
         bUseReplicatedInfo=false;
         bUseReplicatedRot=false;
 	}
@@ -696,7 +698,7 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
             else if ( !Other.bWorldGeometry )
             {
 				// Update hit effect except for pawns (blood) other than vehicles.
-               	if ( Other.IsA('Vehicle') || (!Other.IsA('Pawn') && !Other.IsA('HitScanBlockingVolume')) )
+               	if ( WeaponAttachment(Weapon.ThirdPersonActor) != None && (Other.IsA('Vehicle') || (!Other.IsA('Pawn') && !Other.IsA('HitScanBlockingVolume'))) )
 					WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other, HitLocation, HitNormal);
 
                 HitNormal = Vect(0,0,0);
@@ -708,7 +710,8 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
         {
             HitLocation = End;
             HitNormal = Vect(0,0,0);
-			WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other,HitLocation,HitNormal);
+			if ( WeaponAttachment(Weapon.ThirdPersonActor) != None )
+				WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other,HitLocation,HitNormal);
         }
 
         SpawnClientBeamEffect(Start, Dir, HitLocation, HitNormal, ReflectNum);
@@ -734,12 +737,19 @@ simulated function SpawnClientBeamEffect(Vector Start, Rotator Dir, Vector HitLo
 function SpawnBeamEffect(Vector Start, Rotator Dir, Vector HitLocation, Vector HitNormal, int ReflectNum)
 {
     local ShockBeamEffect Beam;
+    local bool bBlueTeam;
+
+    // With no PRI or team, the same beam as in a game without teams.
+    // From WSUTComp (Calypto), GPLv3.
+    bBlueTeam = Instigator != None && Instigator.PlayerReplicationInfo != None
+        && Instigator.PlayerReplicationInfo.Team != None
+        && Instigator.PlayerReplicationInfo.Team.TeamIndex == 1;
 
     if (Weapon != None)
     {
         if(bUseEnhancedNetCode)
         {
-            if ( (Instigator.PlayerReplicationInfo.Team != None) && (Instigator.PlayerReplicationInfo.Team.TeamIndex == 1) ) {
+            if ( bBlueTeam ) {
                 Beam = Weapon.Spawn(class'NewNet_BlueSuperShockBeam', Weapon.Owner,, Start, Dir);
                 if (Beam == none) return;
                 Beam.CoilClass = class'NewNet_ShockBeamCoilBlue';
@@ -751,7 +761,7 @@ function SpawnBeamEffect(Vector Start, Rotator Dir, Vector HitLocation, Vector H
         }
         else
         {
-            if ( (Instigator.PlayerReplicationInfo.Team != None) && (Instigator.PlayerReplicationInfo.Team.TeamIndex == 1) ) {
+            if ( bBlueTeam ) {
                 Beam = Weapon.Spawn(Class'XWeapons.BlueSuperShockBeam',,, Start, Dir);
                 Beam.CoilClass = class'ShockBeamCoilBlue';
             } else {

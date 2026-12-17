@@ -126,7 +126,10 @@ simulated event NewNet_ClientStartFire(int Mode)
             NewNet_ShockBeamFire(FireMode[mode]).DoInstantFireEffect();
 
 
-            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*40000.0,Start,true);
+            // Only as far as the shot reaches (TraceRange, which DoClientTrace has just
+            // set from MaxRange), so an enemy past it isn't a believed hit.
+            // From WSUTComp (Calypto), GPLv3.
+            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*NewNet_ShockBeamFire(FireMode[mode]).TraceRange,Start,true);
             if(A!=None && (A.IsA('xPawn') || A.IsA('Vehicle')))
             {
                     b=true;
@@ -258,7 +261,7 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, Repli
     NewNet_ShockBeamFire(FireMode[Mode]).SavedVec.Z = V.Z;
     NewNet_ShockBeamFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
     NewNet_ShockBeamFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
-    NewNet_ShockBeamFire(FireMode[Mode]).bUseReplicatedInfo=M.IsReasonableFireStart(Pawn(Owner), NewNet_ShockBeamFire(FireMode[Mode]).SavedVec);
+    NewNet_ShockBeamFire(FireMode[Mode]).bUseReplicatedInfo=M.IsReasonableFireStart(Pawn(Owner), NewNet_ShockBeamFire(FireMode[Mode]).SavedVec, NewNet_ShockBeamFire(FireMode[Mode]).PingDT);
     NewNet_ShockBeamFire(FireMode[Mode]).bUseReplicatedRot=true;
 
     if ( (FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime)

@@ -3,6 +3,7 @@ class NewNet_BioRifle extends UTComp_BioRifle
 	HideDropDown
 	CacheExempt;
 
+// Catch-up cap for both modes. NewNet_BioFire's MAX_PROJECTILE_FUDGE must equal it.
 const MAX_PROJECTILE_FUDGE = 0.075;
 
 var TimeStamp_Pawn T;

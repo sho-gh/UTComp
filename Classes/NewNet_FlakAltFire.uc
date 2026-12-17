@@ -16,7 +16,8 @@ var class<Projectile> FakeProjectileClass;
 var FakeProjectileManager FPM;
 
 const PROJ_TIMESTEP = 0.0201;
-const MAX_PROJECTILE_FUDGE = 0.075;
+// Must equal the server's catch-up cap for this mode, NewNet_FlakCannon.MAX_PROJECTILE_FUDGE_ALT
+const MAX_PROJECTILE_FUDGE = 0.275;
 const SLACK = 0.035;
 
 var vector OldInstigatorLocation;

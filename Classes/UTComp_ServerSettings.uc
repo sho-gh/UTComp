@@ -64,6 +64,7 @@ var config int MaxMultiDodges;
 var config int MinNetSpeed;
 var config int MaxNetSpeed;
 var config float PawnCollisionHistoryLength;
+var config bool bPushedFireStartGrace;
 var config bool bSSRPassThrough;
 var config float SlopeClearance;
 var config float NetMoveDelta;
@@ -126,6 +127,7 @@ function SaveFrom(MutUTComp M)
     MinNetSpeed = M.default.MinNetSpeed;
     MaxNetSpeed = M.default.MaxNetSpeed;
     PawnCollisionHistoryLength = M.default.PawnCollisionHistoryLength;
+    bPushedFireStartGrace = M.default.bPushedFireStartGrace;
     bSSRPassThrough = M.default.bSSRPassThrough;
     SlopeClearance = M.default.SlopeClearance;
     NetMoveDelta = M.default.NetMoveDelta;
@@ -228,6 +230,8 @@ function ApplyTo(MutUTComp M)
     M.MaxNetSpeed = MaxNetSpeed;
     M.default.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
     M.PawnCollisionHistoryLength = PawnCollisionHistoryLength;
+    M.default.bPushedFireStartGrace = bPushedFireStartGrace;
+    M.bPushedFireStartGrace = bPushedFireStartGrace;
     M.default.bSSRPassThrough = bSSRPassThrough;
     M.bSSRPassThrough = bSSRPassThrough;
     M.default.SlopeClearance = SlopeClearance;
@@ -263,13 +267,14 @@ function ApplyTo(MutUTComp M)
 // Settings added in UTCompSHOv2 have defaults here, because settings saved by
 // older versions have no line for them, and would otherwise be imported as 0 or
 // False: InstaFireRate 0 would mean the fastest fire rate, a history length of 0
-// would turn the rewind off, and pass-through, the slope clearance and the 3374 move
-// rate would be turned off. (NetcodeDebugLog, added later, is imported as 0 = off,
+// would turn the rewind off, and pass-through, Push Grace, the slope clearance and the
+// 3374 move rate would be turned off. (NetcodeDebugLog, added later, is imported as 0 = off,
 // its default.)
 defaultproperties
 {
     InstaFireRate=0.700000
     PawnCollisionHistoryLength=0.350000
+    bPushedFireStartGrace=True
     bSSRPassThrough=True
     SlopeClearance=0.100000
     NetMoveDelta=0.011000

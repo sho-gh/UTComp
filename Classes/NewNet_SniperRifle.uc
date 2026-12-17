@@ -138,7 +138,10 @@ simulated function NewNet_ClientStartFire(int mode)
             Stamp = T.TimeStamp;
 
             NewNet_SniperFire(FireMode[mode]).DoInstantFireEffect();
-            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*40000.0,Start,true);
+            // Only as far as the shot reaches (TraceRange, set from MaxRange by the first
+            // AdjustAim, the same length DoClientTrace and the server's DoTrace use), so an
+            // enemy past it isn't a believed hit. From WSUTComp (Calypto), GPLv3.
+            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*NewNet_SniperFire(FireMode[mode]).TraceRange,Start,true);
             if(A!=None && (A.IsA('xPawn') || A.IsA('Vehicle')))
             {
                 b=true;
@@ -221,7 +224,7 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, Repli
     NewNet_SniperFire(FireMode[Mode]).SavedVec.Z = V.Z;
     NewNet_SniperFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
     NewNet_SniperFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
-    NewNet_SniperFire(FireMode[Mode]).bUseReplicatedInfo=M.IsReasonableFireStart(Pawn(Owner), NewNet_SniperFire(FireMode[Mode]).SavedVec);
+    NewNet_SniperFire(FireMode[Mode]).bUseReplicatedInfo=M.IsReasonableFireStart(Pawn(Owner), NewNet_SniperFire(FireMode[Mode]).SavedVec, NewNet_SniperFire(FireMode[Mode]).PingDT);
     NewNet_SniperFire(FireMode[Mode]).bUseReplicatedRot=true;
 
     if ( (FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime)

@@ -492,8 +492,7 @@ simulated function DrawPlayerInformation(Canvas C, PlayerReplicationInfo PRI, fl
     C.SetPos(C.ClipX*0.108+XOffset, (C.ClipY*tmp3)+YOffset);
 
     if(uWarmup==None)
-       foreach DynamicActors(class'UTComp_Warmup', uWarmup)
-           break;
+       uWarmup = GetWarmup(); // no actor search per row (see GetWarmup)
     if(uWarmup!=None && uWarmup.bInWarmup)
     {
        if(uPRI == None || !uPRI.bIsReady)

@@ -30,6 +30,7 @@ var bool oldbShowScoreBoard;
 var sound LoadedEnemySound, LoadedFriendlySound;
 
 var UTComp_Warmup uWarmup;
+var float NextWarmupSearchTime; // when PlayerTick may look for uWarmup again
 var UTComp_ServerReplicationInfo RepInfo;
 var UTComp_PRI UTCompPRI;
 
@@ -339,9 +340,16 @@ event PlayerTick(float deltatime)
     if (RepInfo==None)
         foreach DynamicActors(Class'UTComp_ServerReplicationInfo', RepInfo)
             break;
-    if (uWarmup==None)
+    // Look for the warmup actor every frame only until this client is set up
+    // below, which checks it; after that, at most once a second. With warmup off
+    // there is no warmup actor, so searching every frame walked all dynamic
+    // actors each frame for the whole map.
+    if (uWarmup==None && ((!Blah && myHud!=None) || Level.TimeSeconds >= NextWarmupSearchTime))
+    {
+        NextWarmupSearchTime = Level.TimeSeconds + 1.0;
         foreach Dynamicactors(class'UTComp_Warmup', uWarmup)
             break;
+    }
     if (UTCompPRI==None)
         UTCompPRI=class'UTComp_Util'.static.GetUTCompPRIFor(self);
     if (Level.NetMode!=NM_DedicatedServer && !Blah && PlayerReplicationInfo !=None && PlayerReplicationInfo.CustomReplicationInfo!=None && myHud !=None && RepInfo!=None && UTCompPRI!=None)
@@ -541,9 +549,11 @@ simulated function ReceiveHit(class<DamageType> DamageType, int Damage, pawn Inj
     if(Level.NetMode==NM_DedicatedServer)
         return;
 
+    // Injured arrives as None when that pawn isn't relevant to this client:
+    // count it as an enemy hit.
     if(Injured!=None && Injured.Controller!=None && Injured.Controller==Self)
         RegisterSelfHit(DamageType, Damage);
-    else if(Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
+    else if(Injured==None || Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
     {
         RegisterEnemyHit(DamageType, Damage);
         if(class'UTComp_ClientSettings'.static.Get().bCPMAStyleHitsounds && (DamageType == class'DamTypeFlakChunk' || DamageType == class'DamTypeFlakShell') && (RepInfo==None || RepInfo.EnableHitSoundsMode==2 || LineOfSightTo(Injured)))
@@ -589,7 +599,8 @@ simulated function bool IsHitScan(class<DamageType> DamageType)
         DamageType == Class'XWeapons.DamTypeMinigunAlt' ||
         DamageType == Class'DamTypeSniperHeadShot' ||
         DamageType == Class'DamTypeClassicHeadshot' ||
-        DamageType == Class'DamTypeClassicSniper';
+        DamageType == Class'DamTypeClassicSniper' ||
+        DamageType == Class'UTComp_SSRHeadshot';
 }
 
 // only stats
@@ -597,10 +608,11 @@ simulated function ReceiveStats(class<DamageType> DamageType, int Damage, pawn I
 {
     if(Level.NetMode==NM_DedicatedServer)
         return;
-    if(Injured.Controller!=None && Injured.Controller==Self)
+    // Injured None: an enemy hit, as in ReceiveHit
+    if(Injured!=None && Injured.Controller!=None && Injured.Controller==Self)
         RegisterSelfHit(DamageType, Damage);
 
-    else if(Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
+    else if(Injured==None || Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
     {
         RegisterEnemyHit(DamageType, Damage);
     }
@@ -627,13 +639,15 @@ simulated function DelayedHitSound(int Damage, bool bEnemy)
     DelayedDamageTotal=0;
 }
 
-// only hitsound, LOS check done i9n gamerules
+// only hitsound, LOS check (hit sound mode 1) done in gamerules
 simulated function ReceiveHitSound(int Damage, byte iTeam)
 {
     if (Level.NetMode==NM_DedicatedServer)
         return;
-    if (bBehindView)
-        return;
+    // Spectators following a player are in behind view and got no hit sounds.
+    // From WSUTComp (Calypto), GPLv3.
+//    if (bBehindView)
+//        return;
     if (iTeam==1)
         PlayEnemyHitSound(Damage);
     else if (iTeam==2)
@@ -654,6 +668,10 @@ simulated function RegisterEnemyHit(class<DamageType> DamageType, int Damage)
     local int i, j, k;
     if (DamageType==None)
         return;
+
+    // SSR headshots count as SSR (I-Gib) hits
+    if (DamageType==class'UTComp_SSRHeadshot')
+        DamageType=class'DamTypeSuperShockBeam';
 
     DamG+=Damage;
     for(i=0; i<=14; i++)
@@ -728,6 +746,10 @@ simulated function ServerRegisterEnemyHit(class<DamageType> DamageType, int Dama
     local int i;
     if (DamageType==None || UTCompPRI==None)
         return;
+
+    // SSR headshots count as SSR (I-Gib) hits, as in RegisterEnemyHit
+    if (DamageType==class'UTComp_SSRHeadshot')
+        DamageType=class'DamTypeSuperShockBeam';
 
     UTCompPRI.DamG+=Damage;
     for(i=0; i<=14; i++)
@@ -1848,6 +1870,11 @@ simulated function ResetEpicStats()
 
 simulated function SetClockTime(int iTime)
 {
+    // PlayerTick looks for the warmup actor at most once a second, so look here
+    // too, in case it has arrived since: the warmup message shouldn't wait.
+    if(uWarmup==None)
+        foreach DynamicActors(class'UTComp_Warmup', uWarmup)
+            break;
     if(uWarmup!=None && uWarmup.bInWarmup && PlayerReplicationInfo!=None)
         ReceiveLocalizedMessage(class'UTComp_InWarmupMessage',,,,self);
 
@@ -1873,6 +1900,18 @@ simulated function SetEndTimeOnly(int iTime)
 {
     OvertimeEndTime=Gamereplicationinfo.ElapsedTime;
     bInTimedOvertime=True;
+}
+
+// The scoreboard only refreshes FPHTime while it is drawn, and stops refreshing
+// it once bDisplayWinner/bDisplayLoser are set. Without this, the Time and PPH
+// columns freeze at whenever the scoreboard was last open before the match ended.
+// From WSUTComp (Calypto), GPLv3.
+function PlayWinMessage(bool bWinner)
+{
+    Super.PlayWinMessage(bWinner);
+
+    if(myHUD != None && ScoreBoardDeathMatch(myHUD.ScoreBoard) != None && GameReplicationInfo != None)
+        ScoreBoardDeathMatch(myHUD.ScoreBoard).FPHTime = GameReplicationInfo.ElapsedTime;
 }
 
 exec function AdminReady()

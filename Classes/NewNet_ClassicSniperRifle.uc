@@ -104,8 +104,12 @@ simulated event NewNet_ClientStartFire(int Mode)
                 foreach DynamicActors(class'TimeStamp_pawn', T)
                      break;
 
-            // What this client's own shot hits, so the server can check its answer
-            A = Trace(HL,HN,Start+class'NewNet_Aim'.static.AimVector(AimRot)*40000.0,Start,true);
+            // What this client's own shot hits, so the server can check its answer.
+            // Only as far as the shot reaches, so an enemy past it isn't a believed hit.
+            // This client never runs the fire mode's AdjustAim, so its TraceRange was
+            // never set: MaxRange works it out (clamped to the fog), as the server's
+            // AdjustAim does. From WSUTComp (Calypto), GPLv3.
+            A = Trace(HL,HN,Start+class'NewNet_Aim'.static.AimVector(AimRot)*FireMode[Mode].MaxRange(),Start,true);
             b = A != None && (A.IsA('xPawn') || A.IsA('Vehicle'));
 
             NewNet_ServerStartFire(Mode, T.TimeStamp, T.dt, R, V, b, A);
@@ -157,7 +161,7 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float dt, Repli
     F.SavedRot.Yaw = R.Yaw;
     F.SavedRot.Pitch = R.Pitch;
     F.SavedRot.Roll = 0;
-    F.bUseReplicatedInfo = M.IsReasonableFireStart(Pawn(Owner), F.SavedVec);
+    F.bUseReplicatedInfo = M.IsReasonableFireStart(Pawn(Owner), F.SavedVec, F.PingDT);
     F.bUseReplicatedRot = true;
 
     if ( (F.NextFireTime <= Level.TimeSeconds + F.PreFireTime) && StartFire(Mode) )

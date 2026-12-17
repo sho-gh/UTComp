@@ -2,6 +2,27 @@ class utcomp_ScoreBoardTDM extends ScoreBoardTeamDeathMatch;
 
 var font Smallerfont;
 
+// Warmup actor when the owner isn't a BS_xPlayer (demo playback), and when to
+// look for it next (see GetWarmup)
+var UTComp_Warmup FoundWarmup;
+var float NextWarmupSearchTime;
+
+// The warmup actor, None while there is none. Reuses the one BS_xPlayer.PlayerTick
+// finds, else looks at most once a second. Searching on every draw walked all
+// dynamic actors each frame with warmup off. From WSUTComp (Calypto), GPLv3.
+simulated function UTComp_Warmup GetWarmup()
+{
+    if (BS_xPlayer(Owner) != None)
+        return BS_xPlayer(Owner).uWarmup;
+    if (FoundWarmup == None && Level.TimeSeconds >= NextWarmupSearchTime)
+    {
+        NextWarmupSearchTime = Level.TimeSeconds + 1.0;
+        foreach DynamicActors(class'UTComp_Warmup', FoundWarmup)
+            break;
+    }
+    return FoundWarmup;
+}
+
 function DrawNetInfo(Canvas Canvas,int FontReduction,int HeaderOffsetY,int PlayerBoxSizeY,int BoxSpaceY,int BoxTextOffsetY,int OwnerOffset,int PlayerCount, int NetXPos)
 {
 	local float XL,YL;
@@ -11,8 +32,7 @@ function DrawNetInfo(Canvas Canvas,int FontReduction,int HeaderOffsetY,int Playe
         local UTComp_Warmup uWarmup;
         local UTComp_PRI uPRI;
 
-        foreach dynamicactors(class'UTComp_Warmup', uWarmup)
-        break;
+        uWarmup = GetWarmup();
 	// draw admins
 	if ( GRI.bMatchHasBegun )
 	{
