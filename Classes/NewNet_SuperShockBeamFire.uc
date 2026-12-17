@@ -157,7 +157,7 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     local int i, n, PingMs, Loss, MissedBy, MaxGhost;
     local float TD;
     local vector D;
-    local string Behind, Line;
+    local string Behind, BehindForPlayer, Line;
     local byte Problems;
     local UTComp_NetcodeLog.ShotFacts F;
 
@@ -213,6 +213,9 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
             if (Behind != "")
                 Behind = Behind $ ",";
             Behind = Behind $ class'UTComp_NetcodeLog'.static.BehindText(Hits[i], HitGhost[i], HitCover[i] != 0);
+            if (BehindForPlayer != "")
+                BehindForPlayer = BehindForPlayer $ ",";
+            BehindForPlayer = BehindForPlayer $ class'UTComp_NetcodeLog'.static.BehindText(Hits[i], HitGhost[i], HitCover[i] != 0, true);
         }
     }
 
@@ -265,19 +268,20 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
         F.TargetLoss = TargetPRI.PacketLoss;
     }
     F.Behind = Behind;
+    F.BehindForPlayer = BehindForPlayer;
     F.Problems = Problems;
     Line = class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F);
 
     if (L != None)
         L.ServerShot(PRI, Problems, Line, Hits.Length > 0, PingMs, Loss, MaxGhost);
     if (Shooter != None && Shooter.bNetcodeLogOn)
-        Shooter.ClientNetcodeVerdict(LogStamp, Problems, Line);
+        Shooter.ClientNetcodeVerdict(LogStamp, Problems, class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F, true));
     for (i = 0; i < Hits.Length; i++)
     {
         V = BS_xPlayer(Hits[i].Controller);
         if (V != None && V.bNetcodeLogOn)
             V.ClientNetcodeHitBy(HitCover[i] != 0, class'UTComp_NetcodeLog'.static.HitByLine(Level, PRI, PingMs,
-                class'UTComp_NetcodeLog'.static.MsOf(UsedDT / TD), HitGhost[i], HitCover[i] != 0));
+                class'UTComp_NetcodeLog'.static.MsOf(UsedDT / TD), HitCover[i] != 0));
     }
 }
 

@@ -64,6 +64,7 @@ struct ShotFacts
     var int MissedBy;              // -1, or how far the beam passed from Believed (uu)
     var int TargetPingMs, TargetLoss;  // TargetPingMs -1, or Believed's ping (ms) and packet loss (%) on an unreg
     var string Behind;             // the players hit behind Hit (pass-through)
+    var string BehindForPlayer;    // the same without the ghost distances, for the shooter's log
     var byte Problems;             // PROB_ flags
 };
 
@@ -150,16 +151,20 @@ function OpenClient(PlayerController PC)
     else
         Logf(S $ ", enhanced netcode OFF (F5 > Misc): shots aren't logged");
     Logf("SHOT = what this game sent; VERDICT = the server's check of that shot; HIT ON YOU = a shot that hit you.");
-    WriteLegend();
+    WriteLegend(true);
     Logf("");
 }
 
-function WriteLegend()
+// bForPlayer: for a player's log, which has no ghost distances. A ghost distance
+// is there on every normal hit, and players would read it as a problem.
+function WriteLegend(optional bool bForPlayer)
 {
     Logf("All ms are real time. ping = ms (as on the scoreboard); pl = packet loss %; rewind = how far back the server checked (ms); retry = the 10 ms retry that found the hit (ms);");
     Logf("held = ms the server held the shot back for the refire time; aim, eye = whether the client's aim and eye position were used;");
     Logf("saw = what the shooter's screen showed; hit = what the server's check hit; behind = players hit behind the first (pass-through);");
-    Logf("ghost = uu between where a player was hit (rewound) and where they really were; missedby = uu between the beam and the centre of the player the shooter saw hit (a player is about 25 uu in radius, 44 uu in half-height);");
+    if (!bForPlayer)
+        Logf("ghost = uu between where a player was hit (rewound) and where they really were (normal on every hit: about how far they move in the shooter's ping);");
+    Logf("missedby = uu between the beam and the centre of the player the shooter saw hit (a player is about 25 uu in radius, 44 uu in half-height);");
     Logf("targetping, targetpl = on an unreg, the ping (ms) and packet loss (%) of the player the shooter saw hit;");
     Logf("cover = the player hit was behind cover where they really were.");
     Logf("Problems: UNREG = the shooter saw a hit, the server missed; GHOSTHIT = the shooter saw a miss, the server hit; REFUSED = the server didn't fire it;");
@@ -362,7 +367,8 @@ function WriteClientSummary()
 //==========================
 
 // One shot checked by the server
-static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, ShotFacts F)
+// bForPlayer: for the shooter's log, without the ghost distances (see WriteLegend)
+static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, ShotFacts F, optional bool bForPlayer)
 {
     local string S;
 
@@ -383,7 +389,8 @@ static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, Shot
     S = S $ " hit=" $ Quote(ActorName(F.Hit));
     if (Pawn(F.Hit) != None)
     {
-        S = S $ " ghost=" $ F.Ghost;
+        if (!bForPlayer)
+            S = S $ " ghost=" $ F.Ghost;
         if (F.bCover)
             S = S $ " cover=yes";
     }
@@ -391,22 +398,32 @@ static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, Shot
         S = S $ " missedby=" $ F.MissedBy;
     if (F.TargetPingMs >= 0)
         S = S $ " targetping=" $ F.TargetPingMs $ " targetpl=" $ F.TargetLoss;
-    if (F.Behind != "")
+    if (bForPlayer && F.BehindForPlayer != "")
+        S = S $ " behind=" $ F.BehindForPlayer;
+    else if (!bForPlayer && F.Behind != "")
         S = S $ " behind=" $ F.Behind;
     if (F.Problems != 0)
         S = S $ " PROBLEM=" $ ProblemText(F.Problems);
     return S;
 }
 
-// One player hit behind the first by a pass-through beam
-static function string BehindText(Actor A, int Ghost, bool bCover)
+// One player hit behind the first by a pass-through beam. bForPlayer: without the
+// ghost distance (see WriteLegend).
+static function string BehindText(Actor A, int Ghost, bool bCover, optional bool bForPlayer)
 {
     local string S;
 
-    S = Quote(ActorName(A)) $ "(ghost " $ Ghost;
+    S = Quote(ActorName(A));
+    if (!bForPlayer)
+    {
+        S = S $ "(ghost " $ Ghost;
+        if (bCover)
+            S = S $ ", cover";
+        return S $ ")";
+    }
     if (bCover)
-        S = S $ ", cover";
-    return S $ ")";
+        S = S $ "(cover)";
+    return S;
 }
 
 // A shot the server didn't fire
@@ -420,12 +437,12 @@ static function string RefusedLine(LevelInfo L, PlayerReplicationInfo Shooter, b
         $ " reason=\"" $ Reason $ "\" PROBLEM=" $ ProblemText(RefusedFlag());
 }
 
-// A shot that hit a player, for that player's log
-static function string HitByLine(LevelInfo L, PlayerReplicationInfo Shooter, int PingMs, int RewindMs, int Ghost, bool bCover)
+// A shot that hit a player, for that player's log (no ghost distance: see WriteLegend)
+static function string HitByLine(LevelInfo L, PlayerReplicationInfo Shooter, int PingMs, int RewindMs, bool bCover)
 {
     local string S;
 
-    S = ClockText(L) $ " by " $ Quote(PlayerName(Shooter)) $ " ping=" $ PingMs $ " rewind=" $ RewindMs $ " ghost=" $ Ghost;
+    S = ClockText(L) $ " by " $ Quote(PlayerName(Shooter)) $ " ping=" $ PingMs $ " rewind=" $ RewindMs;
     if (bCover)
         S = S $ " cover=yes";
     return S;
