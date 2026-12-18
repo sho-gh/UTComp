@@ -48,7 +48,6 @@ var array<PlayerCounts> Counts;
 var int ShotCount, Verdicts, Unregs, GhostHits, Refused, ServerAim, Capped, NoVerdict;
 var int HitsTaken, HitsTakenCover;
 var int Deaths, DeadShots;  // deaths, and shots still waiting for a verdict when one came
-var int LoggedNetSpeed;  // the netspeed last written (header or NETSPEED line)
 var array<int> PendingShot;
 var array<byte> PendingStamp;
 
@@ -149,11 +148,10 @@ function OpenClient(PlayerController PC)
     S = "Player";
     if (PC.PlayerReplicationInfo != None)
         S = S $ " \"" $ PC.PlayerReplicationInfo.PlayerName $ "\"";
+    // Only the netspeed at map start: a netspeed command during the map doesn't
+    // show in Player.CurrentNetSpeed (the server's log has the server's value)
     if (PC.Player != None)
-    {
-        S = S $ ", netspeed " $ PC.Player.CurrentNetSpeed;
-        LoggedNetSpeed = PC.Player.CurrentNetSpeed;
-    }
+        S = S $ ", netspeed at map start " $ PC.Player.CurrentNetSpeed;
     if (class'BS_xPlayer'.static.UseNewNet())
         Logf(S $ ", enhanced netcode on");
     else
@@ -178,10 +176,7 @@ function WriteLegend(optional bool bForPlayer)
     Logf("Problems: UNREG = the shooter saw a hit, the server missed; GHOSTHIT = the shooter saw a miss, the server hit; REFUSED = the server didn't fire it;");
     Logf("SERVERAIM = the server fired with its own aim; CAPPED = ping above the rewind limit; COVER = a player hit was behind cover.");
     if (bForPlayer)
-    {
-        Logf("NETSPEED = your game's netspeed changed (the server caps it at its own maximum: see the server's log).");
         Logf("YOU DIED = the death message for you arrived; shots still waiting for a verdict then were never fired: the server had already removed your rifle.");
-    }
     else
         Logf("NETSPEED = the netspeed the server uses for a player: at their first logged shot, then when it changes.");
 }
@@ -381,15 +376,6 @@ function ClientVerdict(byte Stamp, byte Problems, string Line)
     if ((Problems & PROB_CAPPED) != 0)
         Capped++;
     Logf(ClockText(Level) $ " VERDICT " $ Shot $ ": " $ Line);
-}
-
-// This game's netspeed (BS_xPlayer.PlayerTick): a line when it changes
-function ClientNetSpeed(int NetSpeed)
-{
-    if (NetSpeed == LoggedNetSpeed)
-        return;
-    Logf(ClockText(Level) $ " NETSPEED " $ NetSpeed $ " (was " $ LoggedNetSpeed $ ")");
-    LoggedNetSpeed = NetSpeed;
 }
 
 // A shot that hit this player (see BS_xPlayer.ClientNetcodeHitBy)

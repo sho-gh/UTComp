@@ -382,9 +382,6 @@ event PlayerTick(float deltatime)
         else if (Player.CurrentNetSpeed < RepInfo.MinNetSpeed)
             SetNetSpeed(RepInfo.MinNetSpeed);
     }
-    // Netcode debug log: a line when this game's netspeed changes
-    if (NetcodeLog != None && Player != None)
-        NetcodeLog.ClientNetSpeed(Player.CurrentNetSpeed);
 
     if(myHud!=None && myHud.bShowScoreBoard && !oldbShowScoreBoard)
     {
