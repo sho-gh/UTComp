@@ -130,7 +130,9 @@ function DoTrace(Vector Start, Rotator Dir)
     // Lightning Gun and Shock Rifle, in 10 ms steps)
     if(bFirstGo)
     {
-        if(bBelievesHit && Other != BelievedHitActor)
+        // A believed hit with no actor is a dead body on the shooter's screen: no
+        // player to look for (see NewNet_SuperShockBeamFire.DoTrace)
+        if(bBelievesHit && BelievedHitActor != None && Other != BelievedHitActor)
         {
             f = 0.01;
             while(abs(f) < (0.04 + 2.0*AverDT))

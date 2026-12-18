@@ -139,10 +139,12 @@ function DamagePassThroughHit(PassHit H, vector X)
 // checked to the server's log (MutUTComp.NetcodeLog), to the shooter if they log,
 // and to each player it hit if they log. DoTrace calls it once the copies are no
 // longer rewound. Start and X: where the beam started and its direction; Other:
-// what the check hit first; Ghost: how far that player really was from where
-// their rewound copy was hit; UsedDT: the rewind the hit was found at; Extra: the
-// players hit behind the first. Nothing is done for bots, or when nobody logs.
-function ReportShot(vector Start, vector X, Actor Other, float Ghost, float UsedDT, array<PassHit> Extra)
+// what the check hit first; HitLocation: where, on its rewound copy;
+// PawnHitLocation: the same spot moved onto the real player; UsedDT: the rewind
+// the hit was found at; Extra: what was hit behind the first. A dead body is hit
+// like a player but counts as no player. Nothing is done for bots, or when nobody
+// logs.
+function ReportShot(vector Start, vector X, Actor Other, vector HitLocation, vector PawnHitLocation, float UsedDT, array<PassHit> Extra)
 {
     local MutUTComp M;
     local UTComp_NetcodeLog L;
@@ -151,12 +153,13 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     local PlayerReplicationInfo PRI, TargetPRI;
     local array<Pawn> Hits;
     local array<int> HitGhost;
+    local array<vector> HitSpot;
     local array<byte> HitCover;
     local PawnCollisionCopy PCC;
-    local bool bAnyVictimLogs, bBelievedFound, bCover, bCapped;
-    local int i, n, PingMs, Loss, MissedBy, MaxGhost, NetSpeed;
+    local bool bAnyVictimLogs, bBelievedFound, bHitPlayer, bCover, bCapped;
+    local int i, n, PingMs, Loss, MaxGhost, NetSpeed;
     local float TD;
-    local vector D;
+    local vector D, Flat, Off;
     local string Behind, BehindForPlayer, Line;
     local byte Problems;
     local UTComp_NetcodeLog.ShotFacts F;
@@ -172,11 +175,14 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
         L = M.NetcodeLog;
     Shooter = BS_xPlayer(PC);
 
-    // The players hit: the first, then the ones behind it
+    // The players (and dead bodies) hit: the first, then the ones behind it. Ghost:
+    // how far the player really was from where their rewound copy was hit; spot:
+    // where on the real player.
     if (Pawn(Other) != None && Other != Instigator)
     {
         Hits[0] = Pawn(Other);
-        HitGhost[0] = int(Ghost);
+        HitGhost[0] = int(VSize(PawnHitLocation - HitLocation));
+        HitSpot[0] = PawnHitLocation;
     }
     for (i = 0; i < Extra.Length; i++)
     {
@@ -185,6 +191,7 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
         n = Hits.Length;
         Hits[n] = Pawn(Extra[i].Other);
         HitGhost[n] = int(VSize(Extra[i].PawnHitLocation - Extra[i].HitLocation));
+        HitSpot[n] = Extra[i].PawnHitLocation;
     }
     for (i = 0; i < Hits.Length; i++)
     {
@@ -195,19 +202,25 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     if (L == None && (Shooter == None || !Shooter.bNetcodeLogOn) && !bAnyVictimLogs)
         return;
 
-    // Behind cover: neither their middle nor their eyes can be seen from where the
-    // beam started, where they really are
+    // Behind cover, where they really are: none of the spot hit, their middle and
+    // their eyes can be seen from where the beam started. (Middle and eyes alone
+    // flagged players who showed only a shoulder round a corner.)
     for (i = 0; i < Hits.Length; i++)
     {
         HitCover[i] = 0;
-        if (!Weapon.FastTrace(Hits[i].Location, Start) && !Weapon.FastTrace(Hits[i].Location + Hits[i].EyePosition(), Start))
-        {
-            HitCover[i] = 1;
-            bCover = true;
-        }
         if (Hits[i] == BelievedHitActor)
             bBelievedFound = true;
-        MaxGhost = Max(MaxGhost, HitGhost[i]);
+        if (!class'UTComp_NetcodeLog'.static.IsDeadBody(Hits[i]))
+        {
+            bHitPlayer = true;
+            if (!Weapon.FastTrace(HitSpot[i], Start) && !Weapon.FastTrace(Hits[i].Location, Start)
+                && !Weapon.FastTrace(Hits[i].Location + Hits[i].EyePosition(), Start))
+            {
+                HitCover[i] = 1;
+                bCover = true;
+            }
+            MaxGhost = Max(MaxGhost, HitGhost[i]);
+        }
         if (i > 0)
         {
             if (Behind != "")
@@ -223,9 +236,11 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
         bCapped = PingDT > M.RewindLimit();
 
     // The player the shooter saw hit but the check missed: their own ping and packet
-    // loss, and how far the beam passed from their middle, with their copy rewound
-    // as far as the shooter's ping
-    MissedBy = -1;
+    // loss, and where the beam passed them, with their copy rewound as far as the
+    // shooter's ping: how far from their middle; sideways and above (+) or below (-)
+    // it where the beam came closest to their upright axis; their size then
+    // (crouched or not), and whether they were in the air
+    F.MissedBy = -1;
     if (bLogClientAim && bBelievesHit && !bBelievedFound && Pawn(BelievedHitActor) != None)
     {
         TargetPRI = Pawn(BelievedHitActor).PlayerReplicationInfo;
@@ -235,13 +250,29 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
                 {
                     PCC.TimeTravelPawn(PingDT);
                     D = PCC.Location - Start;
-                    MissedBy = int(VSize(D - (D dot X) * X));
+                    F.MissedBy = int(VSize(D - (D dot X) * X));
+                    Flat = X;
+                    Flat.Z = 0;
+                    if ((Flat dot Flat) > 0.0001)
+                    {
+                        Off = ((D dot Flat) / (Flat dot Flat)) * X - D;
+                        F.MissSide = int(Sqrt(Off.X * Off.X + Off.Y * Off.Y));
+                        F.MissHeight = int(Off.Z);
+                    }
+                    else
+                        F.MissSide = F.MissedBy; // straight up or down
+                    F.TargetRadius = int(PCC.CollisionRadius);
+                    F.TargetHeight = int(PCC.CollisionHeight);
+                    F.bTargetInAir = PCC.bTravelInAir;
                     PCC.TurnOffCollision();
                     break;
                 }
     }
 
-    Problems = class'UTComp_NetcodeLog'.static.ShotProblems(bLogClientAim, bBelievesHit, bBelievedFound, Hits.Length > 0, bCapped, bCover);
+    // A believed hit with no actor is a hit on a dead body on the shooter's screen:
+    // the shooter's game can't name a torn-off body to the server
+    Problems = class'UTComp_NetcodeLog'.static.ShotProblems(bLogClientAim, bBelievesHit && BelievedHitActor != None,
+        bBelievedFound, bHitPlayer, bCapped, bCover);
 
     // The rewind is in game time, which runs Level.TimeDilation times as fast as real time
     TD = FMax(Level.TimeDilation, 0.01);
@@ -258,9 +289,8 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     F.bBelievesHit = bBelievesHit;
     F.Believed = BelievedHitActor;
     F.Hit = Other;
-    F.Ghost = int(Ghost);
+    F.Ghost = int(VSize(PawnHitLocation - HitLocation));
     F.bCover = Hits.Length > 0 && Hits[0] == Other && HitCover[0] != 0;
-    F.MissedBy = MissedBy;
     F.TargetPingMs = -1;
     if (TargetPRI != None)
     {
@@ -276,7 +306,7 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     {
         if (PC.Player != None)
             NetSpeed = PC.Player.CurrentNetSpeed; // the server's, capped at its maximum
-        L.ServerShot(PRI, Problems, Line, Hits.Length > 0, PingMs, Loss, MaxGhost, NetSpeed);
+        L.ServerShot(PRI, Problems, Line, bHitPlayer, PingMs, Loss, MaxGhost, NetSpeed);
     }
     if (Shooter != None && Shooter.bNetcodeLogOn)
         Shooter.ClientNetcodeVerdict(LogStamp, Problems, class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F, true));
@@ -365,7 +395,11 @@ function DoTrace(Vector Start, Rotator Dir)
             PawnHitLocation = HitLocation;
         }
 
-        if(bFirstGo && bBelievesHit && !(Other == BelievedHitActor))
+        // A believed hit with no actor is a hit on a dead body on the shooter's
+        // screen (a torn-off body can't be named to the server): no player to look
+        // for. Looking for "None" would look for a rewind where the beam hits
+        // nothing at all, and could drop a real hit on a player.
+        if(bFirstGo && bBelievesHit && BelievedHitActor != None && Other != BelievedHitActor)
         {
 
             if(ReflectNum==0)
@@ -462,7 +496,7 @@ function DoTrace(Vector Start, Rotator Dir)
         if (ReflectNum == 0)
         {
             // PawnHitLocation is HitLocation moved from the rewound copy onto the player
-            ReportShot(Start, X, Other, VSize(PawnHitLocation - HitLocation), UsedDT, Extra);
+            ReportShot(Start, X, Other, HitLocation, PawnHitLocation, UsedDT, Extra);
             LogHeldBack = 0;
         }
 

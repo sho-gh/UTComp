@@ -37,6 +37,10 @@ var float MaxHistoryLength;
 
 var bool bCrouched;
 
+// Whether the copied pawn was in the air (a jump, dodge or fall) where the last
+// TimeTravelPawn put the copy: for the netcode debug log only
+var bool bTravelInAir;
+
 
 var InterpCurve LocCurveX, LocCurveY,LocCurveZ;
 
@@ -121,6 +125,7 @@ function TimeTravelPawn(float dt)
     //We cant backtrack, too recent, just go straight to the pawn
     if(PawnHistory.Length == 0 || PawnHistory[PawnHistory.Length-1].TimeStamp < StampDT )
     {
+        bTravelInAir = CopiedPawn.Physics == PHYS_Falling;
         GoToPawn();
         return;
     }
@@ -144,6 +149,7 @@ function TimeTravelPawn(float dt)
             break;
         }
     }
+    bTravelInAir = PawnHistory[Floor].Physics == PHYS_Falling;
 
     if(bCeiling)
     {

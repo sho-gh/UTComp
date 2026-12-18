@@ -83,7 +83,9 @@ function DoTrace(Vector Start, Rotator Dir)
             PawnHitLocation = HitLocation;
         }
 
-        if(bFirstGo && bBelievesHit && !(Other == BelievedHitActor))
+        // A believed hit with no actor is a dead body on the shooter's screen: no
+        // player to look for (see NewNet_SuperShockBeamFire.DoTrace)
+        if(bFirstGo && bBelievesHit && BelievedHitActor != None && Other != BelievedHitActor)
         {
 
             if(ReflectNum==0)

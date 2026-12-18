@@ -63,7 +63,10 @@ struct ShotFacts
     var Actor Hit;                 // what the check hit first
     var int Ghost;                 // if Hit is a player: uu between the rewound hit and the player
     var bool bCover;               // if Hit is a player: behind cover where they really were
-    var int MissedBy;              // -1, or how far the beam passed from Believed (uu)
+    var int MissedBy;              // -1, or how far the beam passed from Believed's middle (uu)
+    var int MissSide, MissHeight;  // where: sideways, and above (+) or below (-), where it came closest to their upright axis
+    var int TargetRadius, TargetHeight; // Believed's collision radius and half-height then (smaller when crouched)
+    var bool bTargetInAir;         // Believed was in the air then (a jump, dodge or fall)
     var int TargetPingMs, TargetLoss;  // TargetPingMs -1, or Believed's ping (ms) and packet loss (%) on an unreg
     var string Behind;             // the players hit behind Hit (pass-through)
     var string BehindForPlayer;    // the same without the ghost distances, for the shooter's log
@@ -168,14 +171,16 @@ function WriteLegend(optional bool bForPlayer)
 {
     Logf("All ms are real time. ping = ms (as on the scoreboard); pl = packet loss %; rewind = how far back the server checked (ms); retry = the 10 ms retry that found the hit (ms);");
     Logf("held = ms the server held the shot back for the refire time; aim, eye = whether the client's aim and eye position were used;");
-    Logf("saw = what the shooter's screen showed; hit = what the server's check hit; behind = players hit behind the first (pass-through);");
+    Logf("saw = what the shooter's screen showed; hit = what the server's check hit; behind = what it hit behind the first (pass-through);");
+    Logf("a player's name is in quotes; miss, nothing, wall and body are not. body = a dead body (body:\"name\" if the name is known); a dead body counts as no player;");
     if (!bForPlayer)
         Logf("ghost = uu between where a player was hit (rewound) and where they really were (normal on every hit: about how far they move in the shooter's ping);");
-    Logf("missedby = uu between the beam and the centre of the player the shooter saw hit (a player is about 25 uu in radius, 44 uu in half-height);");
+    Logf("missedby = uu between the beam and the centre of the player the shooter saw hit; side, height = where the beam passed that centre: sideways, and above (+) or below (-),");
+    Logf("where it came closest to their upright axis; targetsize = their radius x half-height then (25x44 standing, 25x29 crouched); targetair = they were in the air (a jump, dodge or fall);");
     Logf("targetping, targetpl = on an unreg, the ping (ms) and packet loss (%) of the player the shooter saw hit;");
-    Logf("cover = the player hit was behind cover where they really were.");
-    Logf("Problems: UNREG = the shooter saw a hit, the server missed; GHOSTHIT = the shooter saw a miss, the server hit; REFUSED = the server didn't fire it;");
-    Logf("SERVERAIM = the server fired with its own aim; CAPPED = ping above the rewind limit; COVER = a player hit was behind cover.");
+    Logf("cover = the player hit was behind cover where they really were: the spot hit, their centre and their eyes were all out of sight of where the beam started.");
+    Logf("Problems: UNREG = the shooter saw a hit on a player, the server missed them; GHOSTHIT = the shooter saw a miss (or a dead body), the server hit a player;");
+    Logf("REFUSED = the server didn't fire it; SERVERAIM = the server fired with its own aim; CAPPED = ping above the rewind limit; COVER = a player hit was behind cover.");
     if (bForPlayer)
         Logf("YOU DIED = the death message for you arrived; shots still waiting for a verdict then were never fired: the server had already removed your rifle.");
     else
@@ -331,7 +336,7 @@ function ClientShot(byte Stamp, rotator View, rotator Sent, bool bBelievesHit, A
     S = ClockText(Level) $ " SHOT #" $ ShotCount $ " stamp=" $ Stamp $ " ping=" $ PingMs $ " pl=" $ Loss
         $ " view=" $ RotText(View) $ " sent=" $ RotText(Sent) $ " saw=";
     if (bBelievesHit)
-        S = S $ Quote(ActorName(Believed));
+        S = S $ ActorText(Believed);
     else
         S = S $ "miss";
     Logf(S);
@@ -444,13 +449,15 @@ static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, Shot
     S = S $ " aim=" $ ClientOrServer(F.bClientAim) $ " eye=" $ ClientOrServer(F.bClientEye);
     if (F.bClientAim)
     {
-        if (F.bBelievesHit)
-            S = S $ " saw=" $ Quote(ActorName(F.Believed));
-        else
+        if (!F.bBelievesHit)
             S = S $ " saw=miss";
+        else if (F.Believed == None)
+            S = S $ " saw=body"; // the shooter's game can't name a torn-off body to the server
+        else
+            S = S $ " saw=" $ SeenText(F.Believed);
     }
-    S = S $ " hit=" $ Quote(ActorName(F.Hit));
-    if (Pawn(F.Hit) != None)
+    S = S $ " hit=" $ ActorText(F.Hit);
+    if (Pawn(F.Hit) != None && !IsDeadBody(F.Hit))
     {
         if (!bForPlayer)
             S = S $ " ghost=" $ F.Ghost;
@@ -458,7 +465,12 @@ static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, Shot
             S = S $ " cover=yes";
     }
     if (F.MissedBy >= 0)
-        S = S $ " missedby=" $ F.MissedBy;
+    {
+        S = S $ " missedby=" $ F.MissedBy $ " side=" $ F.MissSide $ " height=" $ SignedText(F.MissHeight)
+            $ " targetsize=" $ F.TargetRadius $ "x" $ F.TargetHeight;
+        if (F.bTargetInAir)
+            S = S $ " targetair=yes";
+    }
     if (F.TargetPingMs >= 0)
         S = S $ " targetping=" $ F.TargetPingMs $ " targetpl=" $ F.TargetLoss;
     if (bForPlayer && F.BehindForPlayer != "")
@@ -470,13 +482,15 @@ static function string ShotLine(LevelInfo L, PlayerReplicationInfo Shooter, Shot
     return S;
 }
 
-// One player hit behind the first by a pass-through beam. bForPlayer: without the
-// ghost distance (see WriteLegend).
+// One player (or dead body) hit behind the first by a pass-through beam.
+// bForPlayer: without the ghost distance (see WriteLegend).
 static function string BehindText(Actor A, int Ghost, bool bCover, optional bool bForPlayer)
 {
     local string S;
 
-    S = Quote(ActorName(A));
+    S = ActorText(A);
+    if (IsDeadBody(A))
+        return S;
     if (!bForPlayer)
     {
         S = S $ "(ghost " $ Ghost;
@@ -516,17 +530,19 @@ static function byte RefusedFlag()
     return byte(PROB_REFUSED);
 }
 
-// The problem flags of a checked shot
-static function byte ShotProblems(bool bClientAim, bool bBelievesHit, bool bBelievedFound, bool bHitPlayer, bool bCapped, bool bCover)
+// The problem flags of a checked shot. bSawPlayer: the shooter's game showed a hit
+// on a player (not on a dead body); bBelievedFound: the check hit that player;
+// bHitPlayer: the check hit a player (not just a dead body).
+static function byte ShotProblems(bool bClientAim, bool bSawPlayer, bool bBelievedFound, bool bHitPlayer, bool bCapped, bool bCover)
 {
     local int P;
 
     if (!bClientAim)
         P = P | PROB_SERVERAIM;
     // What the shooter's game showed belongs to this shot only if it sent the aim
-    else if (bBelievesHit && !bBelievedFound)
+    else if (bSawPlayer && !bBelievedFound)
         P = P | PROB_UNREG;
-    else if (!bBelievesHit && bHitPlayer)
+    else if (!bSawPlayer && bHitPlayer)
         P = P | PROB_GHOSTHIT;
     if (bCapped)
         P = P | PROB_CAPPED;
@@ -580,16 +596,53 @@ static function string PlayerName(PlayerReplicationInfo PRI)
     return PRI.PlayerName;
 }
 
-// A player's name, or what was hit instead
-static function string ActorName(Actor A)
+// What a beam hit: a player's name in quotes, or a word: nothing, wall, body (a
+// dead body; body:"name" if the name is known) or the name of its class
+static function string ActorText(Actor A)
 {
     if (A == None)
         return "nothing";
+    if (IsDeadBody(A))
+    {
+        if (Pawn(A).PlayerReplicationInfo != None)
+            return "body:" $ Quote(Pawn(A).PlayerReplicationInfo.PlayerName);
+        if (Pawn(A).OwnerName != "")
+            return "body:" $ Quote(Pawn(A).OwnerName);
+        return "body";
+    }
     if (Pawn(A) != None && Pawn(A).PlayerReplicationInfo != None)
-        return Pawn(A).PlayerReplicationInfo.PlayerName;
+        return Quote(Pawn(A).PlayerReplicationInfo.PlayerName);
     if (A.bWorldGeometry)
         return "wall";
     return string(A.Class.Name);
+}
+
+// The player a shooter's game saw hit, by name, though they may have died on the
+// server since (a dead pawn has no PlayerReplicationInfo there; OwnerName keeps the
+// name)
+static function string SeenText(Actor A)
+{
+    if (Pawn(A) != None && Pawn(A).PlayerReplicationInfo != None)
+        return Quote(Pawn(A).PlayerReplicationInfo.PlayerName);
+    if (Pawn(A) != None && Pawn(A).OwnerName != "")
+        return Quote(Pawn(A).OwnerName);
+    return ActorText(A);
+}
+
+// A dead body: a pawn that has died (torn off, or no health left). Beams still hit
+// one: the server's check through its collision copy, a player's game its own copy,
+// which that game can't name to the server once it is torn off.
+static function bool IsDeadBody(Actor A)
+{
+    return Pawn(A) != None && (A.bTearOff || Pawn(A).Health <= 0);
+}
+
+// +N, -N or 0
+static function string SignedText(int N)
+{
+    if (N > 0)
+        return "+" $ N;
+    return string(N);
 }
 
 static function string Quote(string S)
