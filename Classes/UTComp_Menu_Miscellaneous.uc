@@ -14,6 +14,7 @@ var automated moCheckBox ch_FootSteps;
 var automated moCheckBox ch_MatchHudColor;
 var automated moCheckBox ch_UseEyeHeightAlgo;
 var automated moCheckBox ch_UseNewNet;
+var automated moCheckBox ch_NetcodeLog;
 
 var automated GUIButton bu_adren;
 
@@ -30,6 +31,7 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
     ch_MatchHudColor.Checked(class'UTComp_ClientHudSettings'.static.Get().bMatchHudColor);
     ch_UseEyeHeightAlgo.Checked(class'UTComp_ClientSettings'.static.Get().bUseNewEyeHeightAlgorithm);
     ch_UseNewNet.Checked(class'UTComp_ClientSettings'.static.Get().bEnableEnhancedNetCode);
+    ch_NetcodeLog.Checked(class'UTComp_ClientSettings'.static.Get().bNetcodeDebugLog);
 }
 
 function InternalOnChange( GUIComponent C )
@@ -48,6 +50,10 @@ function InternalOnChange( GUIComponent C )
             break;
         case ch_UseNewNet:  class'UTComp_ClientSettings'.static.Get().bEnableEnhancedNetCode=ch_UseNewNet.IsChecked();
                             BS_xPlayer(PlayerOwner()).TurnOffNetCode(); break;
+        case ch_NetcodeLog:
+            class'UTComp_ClientSettings'.static.Get().bNetcodeDebugLog=ch_NetcodeLog.IsChecked();
+            BS_xPlayer(PlayerOwner()).SetNetcodeLog(ch_NetcodeLog.IsChecked());
+            break;
     }
     class'BS_xPlayer'.static.StaticSaveConfig();
     class'UTComp_ClientSettings'.static.Get().Save();
@@ -171,6 +177,16 @@ defaultproperties
 		OnChange=UTComp_Menu_Miscellaneous.InternalOnChange
 	End Object
 	ch_UseNewNet=moCheckBox'UTCompvBoM.UTComp_Menu_Miscellaneous.NewNetCheck'
+
+	Begin Object Class=moCheckBox Name=NetcodeLogCheck
+		Caption="Enable Netcode Debug Log"
+		Hint="Writes your Instagib rifle shots, the server's verdict on each and the hits on you to a file per map in the UserLogs folder, to send with unreg reports."
+		OnCreateComponent=NetcodeLogCheck.InternalOnCreateComponent
+		WinTop=0.770000
+		WinLeft=0.250000
+		OnChange=UTComp_Menu_Miscellaneous.InternalOnChange
+	End Object
+	ch_NetcodeLog=moCheckBox'UTCompvBoM.UTComp_Menu_Miscellaneous.NetcodeLogCheck'
 
 	Begin Object Class=GUIButton Name=AdrenButton
 		Caption="Disable Adrenaline Combos"

@@ -161,7 +161,7 @@ function TimeTravel(float delta)
     local PawnCollisionCopy PCC;
 
     if(NewNet_LinkGun(Weapon).M == none)
-        foreach Weapon.DynamicActors(class'MutUTComp',NewNet_FlakCannon(Weapon).M)
+        foreach Weapon.DynamicActors(class'MutUTComp',NewNet_LinkGun(Weapon).M)
             break;
 
     for(PCC = NewNet_LinkGun(Weapon).M.PCC; PCC!=None; PCC=PCC.Next)
@@ -225,8 +225,8 @@ simulated function DoTimedClientFireEffect()
     Instigator.MakeNoise(1.0);
    // Weapon.GetViewAxes(X,Y,Z);
     X = OldXaxis;
-    Y = OldXaxis;
-    Z = OldXaxis;
+    Y = OldYaxis;
+    Z = OldZaxis;
 
   //  StartTrace = Instigator.Location + Instigator.EyePosition();// + X*Instigator.CollisionRadius;
     StartTrace = OldInstigatorLocation + OldInstigatorEyePosition;

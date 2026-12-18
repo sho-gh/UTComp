@@ -30,6 +30,7 @@ var bool oldbShowScoreBoard;
 var sound LoadedEnemySound, LoadedFriendlySound;
 
 var UTComp_Warmup uWarmup;
+var float NextWarmupSearchTime; // when PlayerTick may look for uWarmup again
 var UTComp_ServerReplicationInfo RepInfo;
 var UTComp_PRI UTCompPRI;
 
@@ -99,14 +100,28 @@ var bool bUseNewEyeHeightAlgorithm;
 // Fractional Parts of Pitch/Yaw Input
 var transient float PitchFraction, YawFraction;
 
+// The server's measured ping for this player, in ms, sent to them while they drive (see ServerUpdatePing).
+var int VehiclePingMS;
+
+// When each of the stock LastBroadcastString lines was sent (see AllowTextMessage)
+var float LastBroadcastStringTime[4];
+
+// Netcode debug log (see UTComp_NetcodeLog)
+var bool bNetcodeLogOn;            // server: this player logs, so send them verdicts and hits
+var UTComp_NetcodeLog NetcodeLog;  // client: this player's log, while it is on
+
 replication
 {
+    reliable if (bNetDirty && Role == ROLE_Authority)
+        VehiclePingMS;
     unreliable if(Role==Role_Authority)
         ReceiveHit, ReceiveStats, ReceiveHitSound;
     reliable if (Role==Role_Authority)
         StartDemo, NotifyEndWarmup, SetClockTime, NotifyRestartMap, SetClockTimeOnly, SetEndTimeOnly;
     reliable if(Role<Role_Authority)
-        SetbStats, TurnOffNetCode, ServerSetEyeHeightAlgorithm;
+        SetbStats, TurnOffNetCode, ServerSetEyeHeightAlgorithm, ServerSetNetcodeLog;
+    reliable if (Role == ROLE_Authority)
+        ClientNetcodeVerdict, ClientNetcodeHitBy;
     unreliable if(Role<Role_Authority)
         ServerNextPlayer, ServerGoToPlayer, ServerFindNextNode,
         serverfindprevnode, servergotonode, ServerGoToWepBase, speclockRed, speclockBlue, CallVote;
@@ -118,6 +133,111 @@ replication
     unreliable if(Role == Role_Authority)
         SendHitPrim,SendHitAlt,SendFiredPrim,SendFiredAlt,
         SendDamagePrim,SendDamageAlt,sendDamageGR,sendPickups;
+}
+
+// Ping shown on the scoreboard (OldUnreal issue 505; fixes from WSUTComp V33, b707b0f).
+// On foot, the stock code measures the round trip in game time, which runs 1.1 times as
+// fast as real time at normal game speed, and its running average settles at 0.8 of the
+// samples, so the ping shown was about 0.88 of the real one. This redoes the average
+// with the real time and with weights that add up to 1. The stock code still runs first
+// for everything else; the ping it sends to the server every 4 seconds is one stock step
+// from this average, which is within about 0.1% of it.
+function LongClientAdjustPosition
+(
+    float TimeStamp,
+    name newState,
+    EPhysics newPhysics,
+    float NewLocX,
+    float NewLocY,
+    float NewLocZ,
+    float NewVelX,
+    float NewVelY,
+    float NewVelZ,
+    Actor NewBase,
+    float NewFloorX,
+    float NewFloorY,
+    float NewFloorZ
+)
+{
+    local float OldExactPing, NewPing;
+
+    OldExactPing = ExactPing;
+    Super.LongClientAdjustPosition(TimeStamp, newState, newPhysics, NewLocX, NewLocY, NewLocZ,
+        NewVelX, NewVelY, NewVelZ, NewBase, NewFloorX, NewFloorY, NewFloorZ);
+
+    if (PlayerReplicationInfo == None || bDemoOwner)
+        return;
+
+    NewPing = FMin(1.5, (Level.TimeSeconds - TimeStamp) / Level.TimeDilation);
+    if (OldExactPing < 0.004)
+        ExactPing = FMin(0.3, NewPing);
+    else
+    {
+        if (NewPing > 2 * OldExactPing)
+            NewPing = FMin(NewPing, 3 * OldExactPing);
+        ExactPing = FMin(0.99, 0.99 * OldExactPing + 0.01 * NewPing);
+    }
+    PlayerReplicationInfo.Ping = Min(250.0 * ExactPing, 255);
+}
+
+// While driving, the stock client code takes its ping from GETPING, which is always 0 on
+// a client, so the ping shown and sent to the server sank toward 0 and stayed low for a
+// while after leaving the vehicle. The server uses its own measurement instead and sends
+// it back to the player (VehiclePingMS, used in PlayerDriving.PlayerMove).
+function ServerUpdatePing(int NewPing)
+{
+    if (Vehicle(Pawn) != None)
+    {
+        NewPing = Min(int(ConsoleCommand("GETPING")), 990);
+        VehiclePingMS = NewPing;
+    }
+    Super.ServerUpdatePing(NewPing);
+}
+
+// Move update rate (server setting NetMoveDelta; 0 = off, the stock 3369 rule in
+// ModernPlayer). Otherwise the 3374 rule: at most one update per NetMoveDelta seconds,
+// whatever the number of players, and never more than the netspeed allows.
+// 3374-RC3 itself uses 0.011 (about 90 a second).
+function float MoveUpdateDelta()
+{
+    if (RepInfo != None && RepInfo.NetMoveDelta > 0)
+        return FMax(RepInfo.NetMoveDelta, 2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+    return Super.MoveUpdateDelta();
+}
+
+state PlayerDriving
+{
+ignores SeePlayer, HearNoise, Bump;
+
+    // The stock 4-second ping update, with the server's measurement. Setting
+    // LastPingUpdate first makes the stock code skip its own (GETPING) update.
+    function PlayerMove(float DeltaTime)
+    {
+        if (Role < ROLE_Authority && PlayerReplicationInfo != None && !bDemoOwner
+            && Level.TimeSeconds - LastPingUpdate > 4)
+        {
+            LastPingUpdate = Level.TimeSeconds;
+            if (VehiclePingMS > 0)
+            {
+                ExactPing = 0.001 * VehiclePingMS;
+                VehiclePingMS = 0;
+            }
+            PlayerReplicationInfo.Ping = Min(250.0 * ExactPing, 255);
+            PlayerReplicationInfo.bReceivedPing = true;
+            OldPing = ExactPing;
+            ServerUpdatePing(1000 * ExactPing);
+        }
+        Super.PlayerMove(DeltaTime);
+    }
+
+    // A measurement that arrived just before leaving the vehicle would otherwise be
+    // shown at the next vehicle entry
+    function EndState()
+    {
+        if (Role < ROLE_Authority)
+            VehiclePingMS = 0;
+        Super.EndState();
+    }
 }
 
 
@@ -220,9 +340,16 @@ event PlayerTick(float deltatime)
     if (RepInfo==None)
         foreach DynamicActors(Class'UTComp_ServerReplicationInfo', RepInfo)
             break;
-    if (uWarmup==None)
+    // Look for the warmup actor every frame only until this client is set up
+    // below, which checks it; after that, at most once a second. With warmup off
+    // there is no warmup actor, so searching every frame walked all dynamic
+    // actors each frame for the whole map.
+    if (uWarmup==None && ((!Blah && myHud!=None) || Level.TimeSeconds >= NextWarmupSearchTime))
+    {
+        NextWarmupSearchTime = Level.TimeSeconds + 1.0;
         foreach Dynamicactors(class'UTComp_Warmup', uWarmup)
             break;
+    }
     if (UTCompPRI==None)
         UTCompPRI=class'UTComp_Util'.static.GetUTCompPRIFor(self);
     if (Level.NetMode!=NM_DedicatedServer && !Blah && PlayerReplicationInfo !=None && PlayerReplicationInfo.CustomReplicationInfo!=None && myHud !=None && RepInfo!=None && UTCompPRI!=None)
@@ -281,6 +408,7 @@ simulated function InitializeStuff()
     SetShowSelf(class'UTComp_ClientSettings'.static.Get().bShowSelfInTeamOverlay);
     SetBStats(class'UTComp_Scoreboard'.default.bDrawStats || class'UTComp_ScoreBoard'.default.bOverrideDisplayStats);
     SetEyeHeightAlgorithm(class'UTComp_ClientSettings'.static.Get().bUseNewEyeHeightAlgorithm);
+    SetNetcodeLog(class'UTComp_ClientSettings'.static.Get().bNetcodeDebugLog);
 
     if(class'UTComp_ClientSettings'.static.Get().bFirstRun)
     {
@@ -421,9 +549,11 @@ simulated function ReceiveHit(class<DamageType> DamageType, int Damage, pawn Inj
     if(Level.NetMode==NM_DedicatedServer)
         return;
 
+    // Injured arrives as None when that pawn isn't relevant to this client:
+    // count it as an enemy hit.
     if(Injured!=None && Injured.Controller!=None && Injured.Controller==Self)
         RegisterSelfHit(DamageType, Damage);
-    else if(Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
+    else if(Injured==None || Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
     {
         RegisterEnemyHit(DamageType, Damage);
         if(class'UTComp_ClientSettings'.static.Get().bCPMAStyleHitsounds && (DamageType == class'DamTypeFlakChunk' || DamageType == class'DamTypeFlakShell') && (RepInfo==None || RepInfo.EnableHitSoundsMode==2 || LineOfSightTo(Injured)))
@@ -469,7 +599,8 @@ simulated function bool IsHitScan(class<DamageType> DamageType)
         DamageType == Class'XWeapons.DamTypeMinigunAlt' ||
         DamageType == Class'DamTypeSniperHeadShot' ||
         DamageType == Class'DamTypeClassicHeadshot' ||
-        DamageType == Class'DamTypeClassicSniper';
+        DamageType == Class'DamTypeClassicSniper' ||
+        DamageType == Class'UTComp_SSRHeadshot';
 }
 
 // only stats
@@ -477,10 +608,11 @@ simulated function ReceiveStats(class<DamageType> DamageType, int Damage, pawn I
 {
     if(Level.NetMode==NM_DedicatedServer)
         return;
-    if(Injured.Controller!=None && Injured.Controller==Self)
+    // Injured None: an enemy hit, as in ReceiveHit
+    if(Injured!=None && Injured.Controller!=None && Injured.Controller==Self)
         RegisterSelfHit(DamageType, Damage);
 
-    else if(Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
+    else if(Injured==None || Injured.GetTeamNum()==255 || (Injured.GetTeamNum() != GetTeamNum()))
     {
         RegisterEnemyHit(DamageType, Damage);
     }
@@ -507,13 +639,15 @@ simulated function DelayedHitSound(int Damage, bool bEnemy)
     DelayedDamageTotal=0;
 }
 
-// only hitsound, LOS check done i9n gamerules
+// only hitsound, LOS check (hit sound mode 1) done in gamerules
 simulated function ReceiveHitSound(int Damage, byte iTeam)
 {
     if (Level.NetMode==NM_DedicatedServer)
         return;
-    if (bBehindView)
-        return;
+    // Spectators following a player are in behind view and got no hit sounds.
+    // From WSUTComp (Calypto), GPLv3.
+//    if (bBehindView)
+//        return;
     if (iTeam==1)
         PlayEnemyHitSound(Damage);
     else if (iTeam==2)
@@ -534,6 +668,10 @@ simulated function RegisterEnemyHit(class<DamageType> DamageType, int Damage)
     local int i, j, k;
     if (DamageType==None)
         return;
+
+    // SSR headshots count as SSR (I-Gib) hits
+    if (DamageType==class'UTComp_SSRHeadshot')
+        DamageType=class'DamTypeSuperShockBeam';
 
     DamG+=Damage;
     for(i=0; i<=14; i++)
@@ -608,6 +746,10 @@ simulated function ServerRegisterEnemyHit(class<DamageType> DamageType, int Dama
     local int i;
     if (DamageType==None || UTCompPRI==None)
         return;
+
+    // SSR headshots count as SSR (I-Gib) hits, as in RegisterEnemyHit
+    if (DamageType==class'UTComp_SSRHeadshot')
+        DamageType=class'DamTypeSuperShockBeam';
 
     UTCompPRI.DamG+=Damage;
     for(i=0; i<=14; i++)
@@ -1728,6 +1870,11 @@ simulated function ResetEpicStats()
 
 simulated function SetClockTime(int iTime)
 {
+    // PlayerTick looks for the warmup actor at most once a second, so look here
+    // too, in case it has arrived since: the warmup message shouldn't wait.
+    if(uWarmup==None)
+        foreach DynamicActors(class'UTComp_Warmup', uWarmup)
+            break;
     if(uWarmup!=None && uWarmup.bInWarmup && PlayerReplicationInfo!=None)
         ReceiveLocalizedMessage(class'UTComp_InWarmupMessage',,,,self);
 
@@ -1753,6 +1900,18 @@ simulated function SetEndTimeOnly(int iTime)
 {
     OvertimeEndTime=Gamereplicationinfo.ElapsedTime;
     bInTimedOvertime=True;
+}
+
+// The scoreboard only refreshes FPHTime while it is drawn, and stops refreshing
+// it once bDisplayWinner/bDisplayLoser are set. Without this, the Time and PPH
+// columns freeze at whenever the scoreboard was last open before the match ended.
+// From WSUTComp (Calypto), GPLv3.
+function PlayWinMessage(bool bWinner)
+{
+    Super.PlayWinMessage(bWinner);
+
+    if(myHUD != None && ScoreBoardDeathMatch(myHUD.ScoreBoard) != None && GameReplicationInfo != None)
+        ScoreBoardDeathMatch(myHUD.ScoreBoard).FPHTime = GameReplicationInfo.ElapsedTime;
 }
 
 exec function AdminReady()
@@ -2005,17 +2164,23 @@ function bool AllowTextMessage(string Msg)
     if ( (Level.Pauser == none) && (Level.TimeSeconds - LastBroadcastTime < 0.66) )
         return false;
 
-    // lower frequency if same text
-    if ( Level.TimeSeconds - LastBroadcastTime < 5 )
-    {
-        Msg = Left(Msg,Clamp(len(Msg) - 4, 8, 64));
-        for ( k=0; k<4; k++ )
-            if ( LastBroadcastString[k] ~= Msg )
-                return false;
-    }
-    for ( k=3; k>0; k-- )
-        LastBroadcastString[k] = LastBroadcastString[k-1];
+    // The same text again within 5 seconds of when it was sent is blocked. The stock
+    // 3369 code never stored the lines, so that check never matched; 3374-RC3 stores
+    // them but compares all four whenever the last message was under 5 s old, which
+    // can block a line sent long before. Here each line keeps its own time, and lines
+    // are shortened the same way before they are compared and stored.
+    Msg = Left(Msg,Clamp(len(Msg) - 4, 8, 64));
+    for ( k=0; k<4; k++ )
+        if ( (Level.TimeSeconds - LastBroadcastStringTime[k] < 5) && (LastBroadcastString[k] ~= Msg) )
+            return false;
 
+    for ( k=3; k>0; k-- )
+    {
+        LastBroadcastString[k] = LastBroadcastString[k-1];
+        LastBroadcastStringTime[k] = LastBroadcastStringTime[k-1];
+    }
+    LastBroadcastString[0] = Msg;
+    LastBroadcastStringTime[0] = Level.TimeSeconds;
     LastBroadcastTime = Level.TimeSeconds;
     return true;
 }
@@ -2531,6 +2696,88 @@ function SetEyeHeightAlgorithm(bool B) {
     ServerSetEyeHeightAlgorithm(B);
 }
 
+// Turns this player's netcode debug log (F5 > Misc) on or off, here and on the
+// server. Called at the start of every map and from the menu. Only a network
+// client writes the file; the server then sends it the verdicts and hits.
+function SetNetcodeLog(bool bOn)
+{
+    if (Level.NetMode == NM_Client)
+    {
+        if (bOn && NetcodeLog == None)
+        {
+            NetcodeLog = Spawn(class'UTComp_NetcodeLog');
+            if (NetcodeLog != None)
+            {
+                NetcodeLog.OpenClient(self);
+                ClientMessage("UTComp netcode debug log is on: UserLogs\\" $ NetcodeLog.FileName $ ".log (untick it in F5 > Misc to stop)");
+            }
+        }
+        else if (!bOn)
+            CloseNetcodeLog();
+    }
+    ServerSetNetcodeLog(bOn);
+}
+
+function ServerSetNetcodeLog(bool bOn)
+{
+    bNetcodeLogOn = bOn;
+}
+
+// Writes the summary and closes the file (.tmp becomes .log)
+simulated function CloseNetcodeLog()
+{
+    if (NetcodeLog != None)
+    {
+        NetcodeLog.Finish();
+        NetcodeLog = None;
+    }
+}
+
+// An Instagib rifle shot this game sends (NewNet_SuperShockRifle.NewNet_ClientStartFire)
+simulated function NetcodeLogShot(byte Stamp, rotator View, rotator Sent, bool bBelievesHit, Actor Believed)
+{
+    local int Loss;
+
+    if (NetcodeLog == None)
+        return;
+    if (PlayerReplicationInfo != None)
+        Loss = PlayerReplicationInfo.PacketLoss;
+    NetcodeLog.ClientShot(Stamp, View, Sent, bBelievesHit, Believed, class'UTComp_NetcodeLog'.static.MsOf(ExactPing), Loss);
+}
+
+// The server's verdict on one of this player's shots, sent only while they log
+// (see NewNet_SuperShockBeamFire.ReportShot)
+simulated function ClientNetcodeVerdict(byte Stamp, byte Problems, string Line)
+{
+    if (NetcodeLog != None)
+        NetcodeLog.ClientVerdict(Stamp, Problems, Line);
+}
+
+// The death message for this player (GameInfo.BroadcastDeathMessage: switch 0 =
+// killed by RelatedPRI_1, 1 = no killer; RelatedPRI_2 = the victim; the damage type).
+// The netcode debug log notes it, and the shots that died with the player.
+simulated event ReceiveLocalizedMessage(class<LocalMessage> Message, optional int Switch, optional PlayerReplicationInfo RelatedPRI_1, optional PlayerReplicationInfo RelatedPRI_2, optional Object OptionalObject)
+{
+    Super.ReceiveLocalizedMessage(Message, Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject);
+    if (NetcodeLog != None && PlayerReplicationInfo != None && RelatedPRI_2 == PlayerReplicationInfo
+        && (Switch == 0 || Switch == 1) && class<DamageType>(OptionalObject) != None)
+        NetcodeLog.ClientDied(RelatedPRI_1, Switch == 1, OptionalObject);
+}
+
+// A shot that hit this player, sent only while they log
+simulated function ClientNetcodeHitBy(bool bCover, string Line)
+{
+    if (NetcodeLog != None)
+        NetcodeLog.ClientHitBy(bCover, Line);
+}
+
+// The map is changing: close the netcode debug log
+event PreClientTravel()
+{
+    CloseNetcodeLog();
+    Super.PreClientTravel();
+}
+
 function TurnOffNetCode()
 {
     local inventory inv;
@@ -2546,6 +2793,8 @@ function TurnOffNetCode()
                 NewNet_BioRifle(Inv).DisableNet();
             else if(NewNet_ShockRifle(Inv)!=None)
                 NewNet_ShockRifle(Inv).DisableNet();
+            else if(NewNet_SuperShockRifle(Inv)!=None)
+                NewNet_SuperShockRifle(Inv).DisableNet();
             else if(NewNet_MiniGun(Inv)!=None)
                 NewNet_MiniGun(Inv).DisableNet();
             else if(NewNet_LinkGun(Inv)!=None)
@@ -2716,6 +2965,46 @@ function UpdateRotation(float DeltaTime, float maxPitch)
 
         if ( !bRotateToDesired && (Pawn != None) && (!bFreeCamera || !bBehindView) )
             Pawn.FaceRotation(NewRotation, deltatime);
+    }
+}
+
+// The stock code destroys a leaving player's PlayerReplicationInfo but not the
+// UTComp infos linked to it, which stayed on the server and kept a channel open
+// to every client until the map changed. They are destroyed after the stock
+// code has run, so logout code can still read them.
+simulated function Destroyed()
+{
+    local PlayerReplicationInfo PRI;
+
+    if(Role == ROLE_Authority)
+        PRI = PlayerReplicationInfo;
+    CloseNetcodeLog();
+    Super.Destroyed();
+    DestroyUTCompReplicationInfos(PRI);
+}
+
+// Destroys UTComp's own infos (UTComp_PRI, NewNet_PRI) in PRI's chain and links the
+// rest around them. Other mods' infos are theirs to keep or destroy.
+static function DestroyUTCompReplicationInfos(PlayerReplicationInfo PRI)
+{
+    local LinkedReplicationInfo L, Prev, Next;
+
+    if(PRI == None)
+        return;
+
+    for(L = PRI.CustomReplicationInfo; L != None; L = Next)
+    {
+        Next = L.NextReplicationInfo;
+        if(UTComp_PRI(L) != None || NewNet_PRI(L) != None)
+        {
+            if(Prev == None)
+                PRI.CustomReplicationInfo = Next;
+            else
+                Prev.NextReplicationInfo = Next;
+            L.Destroy();
+        }
+        else
+            Prev = L;
     }
 }
 

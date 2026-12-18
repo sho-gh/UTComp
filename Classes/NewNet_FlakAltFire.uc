@@ -7,7 +7,8 @@ var float PingDT;
 var bool bUseEnhancedNetCode;
 var bool bSkipNextEffect;
 
-var bool bUseReplicatedInfo;
+var bool bUseReplicatedInfo; // fire from the eye position the client sent (savedVec)
+var bool bUseReplicatedRot;  // fire along the aim the client sent (savedRot)
 var rotator savedRot;
 var vector savedVec;
 
@@ -15,7 +16,8 @@ var class<Projectile> FakeProjectileClass;
 var FakeProjectileManager FPM;
 
 const PROJ_TIMESTEP = 0.0201;
-const MAX_PROJECTILE_FUDGE = 0.075;
+// Must equal the server's catch-up cap for this mode, NewNet_FlakCannon.MAX_PROJECTILE_FUDGE_ALT
+const MAX_PROJECTILE_FUDGE = 0.275;
 const SLACK = 0.035;
 
 var vector OldInstigatorLocation;
@@ -34,7 +36,10 @@ function PlayFiring()
    else
    {
       bSkipNextEffect=false;
-      Weapon.ClientStopFire(0);
+      // Stops this mode, so the next shell starts over and sends its own aim and
+      // stamp. Stopping mode 0 from alt-fire left alt running, and only its first
+      // shell did. From WSUTComp (Calypto), GPLv3.
+      Weapon.ClientStopFire(ThisModeNum);
    }
 }
 
@@ -73,8 +78,8 @@ simulated function DoTimedClientFireEffect()
     Instigator.MakeNoise(1.0);
    // Weapon.GetViewAxes(X,Y,Z);
     X = OldXaxis;
-    Y = OldXaxis;
-    Z = OldXaxis;
+    Y = OldYaxis;
+    Z = OldZaxis;
 
   //  StartTrace = Instigator.Location + Instigator.EyePosition();// + X*Instigator.CollisionRadius;
     StartTrace = OldInstigatorLocation + OldInstigatorEyePosition;
@@ -373,10 +378,13 @@ function DoFireEffect()
         StartProj = HitLocation;
     }
 
-    if(bUseReplicatedInfo)
+    // The client's aim is always used; its eye position (above) only if it
+    // passed MutUTComp.IsReasonableFireStart
+    if(bUseReplicatedRot)
     {
         Aim = SavedRot;
         bUseReplicatedInfo=false;
+        bUseReplicatedRot=false;
     }
     else
         Aim = AdjustAim(StartProj, AimError);

@@ -42,7 +42,6 @@ var config bool bEnableColoredNamesOnEnemies;
 var config bool ballowcoloredmessages;
 var config bool bEnableColoredNamesInTalk;
 var config array<byte> DontDrawInStats;
-// var config float InstaFireRate;
 
 
 var config int CurrentSelectedColoredName;
@@ -84,6 +83,8 @@ var config array<ClanSkinTripple> ClanSkins;
 var config array<string> DisallowedEnemyNames;
 var config bool bEnemyBasedModels;
 var config bool bUseNewEyeHeightAlgorithm;
+// Writes the netcode debug log (see UTComp_NetcodeLog), F5 > Misc
+var config bool bNetcodeDebugLog;
 
 // UTComp_Overlay (team overlay)
 var config float DesiredOnJoinMessageTime;

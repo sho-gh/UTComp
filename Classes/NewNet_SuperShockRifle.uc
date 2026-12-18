@@ -8,6 +8,11 @@ var float LastDT;
 var UTComp_EliteScope ScopeClass;
 var UTComp_Scope CurrentScope;
 
+// A NewNet shot the server's refire timer is holding back, see ServerStartFire
+var bool bNewNetDelayed;
+var byte DelayedMode;
+var float DelayStamp;
+
 struct ReplicatedRotator
 {
     var int Yaw;
@@ -33,11 +38,75 @@ function DisableNet()
 {
     NewNet_SuperShockBeamFire(FireMode[0]).bUseEnhancedNetCode = false;
     NewNet_SuperShockBeamFire(FireMode[0]).PingDT = 0.00;
+    ClearClientAim("enhanced netcode turned off");
 }
 
+// Forgets the aim and position a client sent for a shot that hasn't fired, and
+// reports that shot to the netcode debug log as dropped, for the reason Why.
+// Only mode 0 fires; mode 1 is the zoom.
+function ClearClientAim(string Why)
+{
+    if (bNewNetDelayed || NewNet_SuperShockBeamFire(FireMode[0]).bUseReplicatedRot)
+        ReportRefused(NewNet_SuperShockBeamFire(FireMode[0]).LogStamp, "dropped before it fired: " $ Why);
+    ForgetClientAim();
+}
+
+function ForgetClientAim()
+{
+    bNewNetDelayed = false;
+    NewNet_SuperShockBeamFire(FireMode[0]).bUseReplicatedInfo = false;
+    NewNet_SuperShockBeamFire(FireMode[0]).bUseReplicatedRot = false;
+}
+
+// Netcode debug log (see UTComp_NetcodeLog): a shot a player's game sent that the
+// server doesn't fire, for the server's log and the shooter's
+function ReportRefused(byte Stamp, string Reason)
+{
+    local BS_xPlayer P;
+    local UTComp_NetcodeLog L;
+    local string Line;
+
+    if (Instigator == None || PlayerController(Instigator.Controller) == None)
+        return;
+    if (M == None)
+        foreach DynamicActors(class'MutUTComp', M)
+            break;
+    if (M != None)
+        L = M.NetcodeLog;
+    P = BS_xPlayer(Instigator.Controller);
+    if (L == None && (P == None || !P.bNetcodeLogOn))
+        return;
+
+    Line = class'UTComp_NetcodeLog'.static.RefusedLine(Level, Instigator.PlayerReplicationInfo, Stamp, Reason);
+    if (L != None)
+        L.ServerRefused(Instigator.PlayerReplicationInfo, Line);
+    if (P != None && P.bNetcodeLogOn)
+        P.ClientNetcodeVerdict(Stamp, class'UTComp_NetcodeLog'.static.RefusedFlag(), Line);
+}
+
+// The engine starts a held-back shot through here (AWeapon::TickAuthoritative) once
+// the refire timer allows. A NewNet shot keeps what its client sent, and its rewind
+// grows by the time it waited, so it still goes back to when the client fired.
+// From WSUTComp (Calypto), GPLv3.
+function ServerStartFire(byte Mode)
+{
+    Super.ServerStartFire(Mode);
+
+    if (bNewNetDelayed && Mode == DelayedMode && !FireMode[Mode].bServerDelayStartFire) {
+        bNewNetDelayed = false;
+        NewNet_SuperShockBeamFire(FireMode[Mode]).PingDT += M.ClientTimeStamp - DelayStamp;
+        NewNet_SuperShockBeamFire(FireMode[Mode]).LogHeldBack = M.ClientTimeStamp - DelayStamp;
+    }
+}
 
 simulated function BringUp(optional Weapon PrevWeapon)
 {
+    // A weapon that changes hands must not fire its new owner's first shot from
+    // what the last owner's client sent
+    if (Role == ROLE_Authority) {
+        ClearClientAim("weapon brought up again");
+    }
+
     if (PlayerController(Instigator.Controller) != None) {
         LastFOV = PlayerController(Instigator.Controller).DesiredFOV;
     }
@@ -46,7 +115,7 @@ simulated function BringUp(optional Weapon PrevWeapon)
         CurrentScope.BringUp(PrevWeapon);
     }
 
-    Super.BringUp();
+    Super.BringUp(PrevWeapon);
 }
 
 simulated function bool PutDown()
@@ -148,14 +217,17 @@ simulated event NewNet_ClientStartFire(int Mode)
     local bool b;
     local actor A;
     local vector HN,HL;
+    local rotator AimRot;
 
     if (Pawn(Owner).Controller.IsInState('GameEnded') || Pawn(Owner).Controller.IsInState('RoundEnded'))
         return;
 
     if (Role < ROLE_Authority) {
         if (ReadyToFire(mode) && StartFire(Mode)) {
-            R.Pitch = Pawn(Owner).Controller.Rotation.Pitch;
-            R.Yaw = Pawn(Owner).Controller.Rotation.Yaw;
+            // The angle this player's screen shows (see NewNet_Aim)
+            AimRot = class'NewNet_Aim'.static.ScreenAim(Pawn(Owner).Controller, Pawn(Owner).Controller.Rotation);
+            R.Pitch = AimRot.Pitch;
+            R.Yaw = AimRot.Yaw;
             STart = Pawn(Owner).Location + Pawn(Owner).EyePosition();
 
             V.X = Start.X;
@@ -170,10 +242,17 @@ simulated event NewNet_ClientStartFire(int Mode)
 
             NewNet_SuperShockBeamFire(FireMode[mode]).DoInstantFireEffect();
 
-            A = Trace(HN,HL,Start+Vector(Pawn(Owner).Controller.Rotation)*40000.0,Start,true);
+            // Only as far as the shot reaches (TraceRange, which DoClientTrace has just
+            // set from MaxRange), so an enemy past it isn't a believed hit.
+            // From WSUTComp (Calypto), GPLv3.
+            A = Trace(HN,HL,Start+class'NewNet_Aim'.static.AimVector(AimRot)*NewNet_SuperShockBeamFire(FireMode[mode]).TraceRange,Start,true);
             if (A != None && (A.IsA('xPawn') || A.IsA('Vehicle'))) {
                 b=true;
             }
+
+            // Netcode debug log, if this player writes one
+            if (BS_xPlayer(Pawn(Owner).Controller) != None)
+                BS_xPlayer(Pawn(Owner).Controller).NetcodeLogShot(Stamp, Pawn(Owner).Controller.Rotation, AimRot, b, A);
 
             NewNet_ServerStartFire(Mode, stamp, T.DT, R, V,b,A);
         }
@@ -296,16 +375,24 @@ simulated function bool StartFire(int Mode)
 function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, ReplicatedRotator R, ReplicatedVector V, bool bBelievesHit, actor A/*, bool bBelievesHit, ReplicatedVector BelievedHLDelta, Actor A, vector HN, vector HL*/)
 {
 	if ((Instigator != None) && (Instigator.Weapon != self)) {
-		if ( Instigator.Weapon == None )
+		if ( Instigator.Weapon == None ) {
+			ReportRefused(ClientTimeStamp, "the server had no weapon in this player's hands");
 			Instigator.ServerChangedWeapon(None,self);
-		else
+		} else {
+			ReportRefused(ClientTimeStamp, "the server had another weapon in this player's hands (" $ Instigator.Weapon.Class.Name $ ")");
 			Instigator.Weapon.SynchronizeWeapon(self);
+		}
 		return;
 	}
 
     if (M==None) {
         foreach DynamicActors(class'MutUTComp', M)
             break;
+    }
+
+    // Only mode 0 fires a beam (mode 1 is the zoom)
+    if (NewNet_SuperShockBeamFire(FireMode[Mode]) == None) {
+        return;
     }
 
     NewNet_SuperShockBeamFire(FireMode[Mode]).PingDT = M.ClientTimeStamp - M.GetStamp(ClientTimeStamp)-DT + 0.5*M.AverDT;
@@ -318,35 +405,33 @@ function NewNet_ServerStartFire(byte Mode, byte ClientTimeStamp, float DT, Repli
 
     NewNet_SuperShockBeamFire(FireMode[Mode]).bFirstGo = true;
     NewNet_SuperShockBeamFire(FireMode[Mode]).bUseEnhancedNetCode = true;
+
+    // Saved before the refire test, so a shot the server holds back keeps them too.
+    // The aim is always the client's; its eye position only when it is believable.
+    ClearClientAim("the next shot arrived first");
+    NewNet_SuperShockBeamFire(FireMode[Mode]).LogStamp = ClientTimeStamp;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).LogHeldBack = 0;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.X = V.X;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Y = V.Y;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Z = V.Z;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
+    NewNet_SuperShockBeamFire(FireMode[Mode]).bUseReplicatedInfo = M.IsReasonableFireStart(Pawn(Owner), NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec, NewNet_SuperShockBeamFire(FireMode[Mode]).PingDT);
+    NewNet_SuperShockBeamFire(FireMode[Mode]).bUseReplicatedRot = true;
+
     if ((FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime) && StartFire(Mode)) {
         FireMode[Mode].ServerStartFireTime = Level.TimeSeconds;
         FireMode[Mode].bServerDelayStartFire = false;
-        NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.X = V.X;
-        NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Y = V.Y;
-        NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec.Z = V.Z;
-        NewNet_SuperShockBeamFire(FireMode[Mode]).SavedRot.Yaw = R.Yaw;
-        NewNet_SuperShockBeamFire(FireMode[Mode]).SavedRot.Pitch = R.Pitch;
-        NewNet_SuperShockBeamFire(FireMode[Mode]).bUseReplicatedInfo=IsReasonable(NewNet_SuperShockBeamFire(FireMode[Mode]).SavedVec);
     } else if (FireMode[Mode].AllowFire()) {
         FireMode[Mode].bServerDelayStartFire = true;
+        bNewNetDelayed = true;
+        DelayedMode = Mode;
+        DelayStamp = M.ClientTimeStamp;
 	} else {
+        ReportRefused(ClientTimeStamp, "not allowed to fire on the server (no ammo)");
+        ForgetClientAim();
 		ClientForceAmmoUpdate(Mode, AmmoAmount(Mode));
     }
-}
-
-function bool IsReasonable(Vector V)
-{
-    local vector LocDiff;
-    local float clErr;
-
-    if (Owner == none || Pawn(Owner) == none) {
-        return true;
-    }
-
-    LocDiff = V - (Pawn(Owner).Location + Pawn(Owner).EyePosition());
-    clErr = (LocDiff dot LocDiff);
-
-    return clErr < 1250.0;
 }
 
 simulated function SpawnBeamEffect(vector HitLocation, vector HitNormal, vector Start, rotator Dir, int reflectnum)
@@ -357,7 +442,11 @@ simulated function SpawnBeamEffect(vector HitLocation, vector HitNormal, vector 
         Start.Z = Start.Z - 64.0;
     }
 
+    // With no PRI or team, the same beam as in a game without teams.
+    // From WSUTComp (Calypto), GPLv3.
     if (
+        Instigator != None &&
+        Instigator.PlayerReplicationInfo != None &&
         Instigator.PlayerReplicationInfo.Team != None &&
         Instigator.PlayerReplicationInfo.Team.TeamIndex == 1
     ) {

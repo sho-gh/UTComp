@@ -99,13 +99,14 @@ function InitComponent(GUIController MyController, GUIComponent MyOwner)
         sl_BlueHair.SetValue(class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossColor.B);
     }
 
-    i_CurrentHair.WinWidth=(0.10*class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossScale);
-    i_CurrentHair.WinHeight=(0.10*class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossScale);
     i_CurrentHair.WinTop=0.480+(sl_VertHair.Value-0.50);
     i_CurrentHair.WinLeft=0.784+(sl_HorizHair.Value-0.50);
 
+    // With an empty crosshair list there is no [0] ("out of bounds" warnings)
     if(class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs.Length>0)
     {
+        i_CurrentHair.WinWidth=(0.10*class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossScale);
+        i_CurrentHair.WinHeight=(0.10*class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossScale);
         i_CurrentHair.Image=class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossTex;
         i_CurrentHair.ImageColor=class'UTComp_ClientHudSettings'.static.Get().UTCompCrosshairs[0].CrossColor;
     }

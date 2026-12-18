@@ -26,7 +26,12 @@ function int NetDamage( int OriginalDamage, int Damage, pawn injured, pawn insti
                     HitSoundType=1;
                 else
                     HitSoundType=2;
-                if(InstigatedBy.LineOfSightTo(Injured))
+                // Same rule as ReceiveHit on the client: mode 2 plays every hit, mode 1
+                // needs line of sight, except for hitscan hits. Those can be rewound
+                // (enhanced netcode) onto a target that has since moved behind cover.
+                if(UTCompMutator.EnableHitSoundsMode==2
+                    || BS_xPlayer(InstigatedBy.Controller).IsHitScan(DamageType)
+                    || InstigatedBy.LineOfSightTo(Injured))
                     BS_xPlayer(InstigatedBy.Controller).ReceiveHitSound(Damage, HitSoundType);
             }
 

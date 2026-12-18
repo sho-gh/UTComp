@@ -14,6 +14,17 @@ function SetPawnClass(string inClass, string inCharacter)
     PlayerReplicationInfo.SetCharacterName(inCharacter);
 }
 
+// See BS_xPlayer.Destroyed
+simulated function Destroyed()
+{
+    local PlayerReplicationInfo PRI;
+
+    if(Role == ROLE_Authority)
+        PRI = PlayerReplicationInfo;
+    Super.Destroyed();
+    class'BS_xPlayer'.static.DestroyUTCompReplicationInfos(PRI);
+}
+
 defaultproperties
 {
 }

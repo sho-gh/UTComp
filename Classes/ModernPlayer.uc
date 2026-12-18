@@ -11,9 +11,9 @@ var float LastSavedMovesWarning;
 //
 // This is mostly a duplicate of the original implementation in
 // PlayerController, with the exception of the GetFreeMove() call.
-// GetFreeMove() is replaced with GetFreeMoveEx(), which respects the
-// configurable MaxSavedMoves value. This is to prevent rubberbanding when
-// playing on high fps and/or high ping.
+// GetFreeMove() is replaced with GetFreeMoveEx(), and the saved moves are
+// trimmed to the configurable MaxSavedMoves value. This is to prevent
+// rubberbanding when playing on high fps and/or high ping.
 function ReplicateMove
 (
     float DeltaTime,
@@ -25,7 +25,7 @@ function ReplicateMove
     local SavedMove NewMove, OldMove, AlmostLastMove, LastMove;
     local byte ClientRoll;
     local float OldTimeDelta, NetMoveDelta;
-    local int OldAccel;
+    local int OldAccel, MoveCount;
     local vector BuildAccel, AccelNorm, MoveLoc, CompareAccel;
 	local bool bPendingJumpStatus;
 
@@ -40,6 +40,7 @@ function ReplicateMove
         AccelNorm = Normal(NewAccel);
         while ( LastMove.NextMove != None )
         {
+            MoveCount++; // ends as the list length - 1
             // find most recent interesting move to send redundantly
             if ( LastMove.IsJumpMove() )
 			{
@@ -75,6 +76,25 @@ function ReplicateMove
 			if ( (LastMove.Acceleration != CompareAccel) && ((normal(LastMove.Acceleration) Dot CompareAccel) < 0.95) )
 				OldMove = LastMove;
 		}
+
+        // At MaxSavedMoves, free only the oldest moves (as 3374 does at 100), so the list
+        // stays at MaxSavedMoves. GetFreeMoveEx used to clear all of them, including the
+        // move the server's next position correction refers to, which snapped the player
+        // back. At least 2 are kept, so LastMove, AlmostLastMove and PendingMove (the
+        // newest move) stay in the list. From WSUTComp (Calypto), GPLv3.
+        if ( MoveCount >= MaxSavedMoves && MaxSavedMoves > 1 )
+        {
+            for ( MoveCount -= MaxSavedMoves - 1; MoveCount > 0; MoveCount-- )
+            {
+                NewMove = SavedMoves;
+                SavedMoves = NewMove.NextMove;
+                if ( NewMove == OldMove )
+                    OldMove = None; // cleared below, so no use as the redundant move
+                NewMove.Clear();
+                NewMove.NextMove = FreeMoves;
+                FreeMoves = NewMove;
+            }
+        }
     }
 
     // Get a SavedMove actor to store the movement in.
@@ -147,10 +167,7 @@ function ReplicateMove
 	if ( PendingMove == None )
 	{
 		// Decide whether to hold off on move
-		if ( (Player.CurrentNetSpeed > 10000) && (GameReplicationInfo != None) && (GameReplicationInfo.PRIArray.Length <= 10) )
-			NetMoveDelta = 0.011;
-		else
-			NetMoveDelta = FMax(0.0222,2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+		NetMoveDelta = MoveUpdateDelta();
 
 		if ( (Level.TimeSeconds - ClientUpdateTime) * Level.TimeDilation * 0.91 < NetMoveDelta )
 		{
@@ -214,6 +231,17 @@ function ReplicateMove
 	PendingMove = None;
 }
 
+// Shortest time between two move updates sent to the server (see ReplicateMove).
+// This is the stock 3369 rule: about 90 a second with more than 10000 netspeed and
+// up to 10 players (bots count), otherwise about 45. BS_xPlayer can replace it with
+// the server's NetMoveDelta setting.
+function float MoveUpdateDelta()
+{
+    if ( (Player.CurrentNetSpeed > 10000) && (GameReplicationInfo != None) && (GameReplicationInfo.PRIArray.Length <= 10) )
+        return 0.011;
+    return FMax(0.0222,2 * Level.MoveRepSize/Player.CurrentNetSpeed);
+}
+
 // Get the next free move, maintaining a maximum of MaxSavedMoves.
 //
 // The original GetFreeMove() function limits saved move history to 100
@@ -226,13 +254,23 @@ function SavedMove GetFreeMoveEx() {
 
     if ( FreeMoves == None )
     {
+        // ReplicateMove already keeps the list at MaxSavedMoves, so there's nothing
+        // to count or clear. From WSUTComp (Calypto), GPLv3.
+        if ( MaxSavedMoves > 1 )
+            return Spawn(class'SavedMove');
+
+        // Only when MaxSavedMoves is below 2, so ReplicateMove doesn't trim:
         // don't allow more than MaxSavedMoves
         For ( s=SavedMoves; s!=None; s=s.NextMove )
         {
             i++;
             if ( i > MaxSavedMoves )
             {
-                if (Level.TimeSeconds > LastSavedMovesWarning + SavedMovesWarningInterval)
+                // Warn only during play. After the match or round ends, or without a
+                // pawn, the server stops confirming moves, so the list always fills up
+                // and dropping it does no harm.
+                if (Level.TimeSeconds > LastSavedMovesWarning + SavedMovesWarningInterval
+                    && Pawn != None && !IsInState('GameEnded') && !IsInState('RoundEnded'))
                 {
                     log("Exceeded max saved moves ("$MaxSavedMoves$"), consider increasing", Class.Name);
                     LastSavedMovesWarning = Level.TimeSeconds;

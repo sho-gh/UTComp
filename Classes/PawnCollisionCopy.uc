@@ -31,10 +31,15 @@ struct PawnHistoryElement
 
 var array<PawnHistoryElement> PawnHistory;
 
-//Furthest we will allow backtracking
-const MAX_HISTORY_LENGTH = 0.350;
+//Furthest we will allow backtracking, in game time: MutUTComp.RewindLimit(),
+//set in SetPawn (0.35 s of real time by default)
+var float MaxHistoryLength;
 
 var bool bCrouched;
+
+// Whether the copied pawn was in the air (a jump, dodge or fall) where the last
+// TimeTravelPawn put the copy: for the netcode debug log only
+var bool bTravelInAir;
 
 
 var InterpCurve LocCurveX, LocCurveY,LocCurveZ;
@@ -57,6 +62,8 @@ function SetPawn(Pawn Other)
     if(M==None)
         foreach DynamicActors(class'MutUTComp', M)
             break;
+    if(M!=None)
+        MaxHistoryLength = M.RewindLimit();
     CrouchHeight=CopiedPawn.CrouchHeight;
     CrouchRadius=CopiedPawn.CrouchRadius;
     bUseCylinderCollision = CopiedPawn.bUseCylinderCollision;
@@ -118,6 +125,7 @@ function TimeTravelPawn(float dt)
     //We cant backtrack, too recent, just go straight to the pawn
     if(PawnHistory.Length == 0 || PawnHistory[PawnHistory.Length-1].TimeStamp < StampDT )
     {
+        bTravelInAir = CopiedPawn.Physics == PHYS_Falling;
         GoToPawn();
         return;
     }
@@ -141,6 +149,7 @@ function TimeTravelPawn(float dt)
             break;
         }
     }
+    bTravelInAir = PawnHistory[Floor].Physics == PHYS_Falling;
 
     if(bCeiling)
     {
@@ -302,34 +311,44 @@ function AddHistory()
 
     XPoint.InVal = M.ClientTimeStamp;
     XPoint.OutVal = CopiedPawn.Location.X;
-    LocCurveX.Points.Insert(LocCurveX.Points.Length,1);
+    LocCurveX.Points.Length = LocCurveX.Points.Length + 1;
     LocCurveX.Points[LocCurveX.Points.Length-1]=XPoint;
 
     YPoint.InVal = M.ClientTimeStamp;
     YPoint.OutVal = CopiedPawn.Location.Y;
-    LocCurveY.Points.Insert(LocCurveY.Points.Length,1);
+    LocCurveY.Points.Length = LocCurveY.Points.Length + 1;
     LocCurveY.Points[LocCurveY.Points.Length-1]=YPoint;
 
     ZPoint.InVal = M.ClientTimeStamp;
     ZPoint.OutVal = CopiedPawn.Location.Z;
-    LocCurveZ.Points.Insert(LocCurveZ.Points.Length,1);
+    LocCurveZ.Points.Length = LocCurveZ.Points.Length + 1;
     LocCurveZ.Points[LocCurveZ.Points.Length-1]=ZPoint;
 }
 
+// Drops the samples older than MaxHistoryLength, in one Remove per array
 function RemoveOutdatedHistory()
 {
-    while(PawnHistory.Length > 0 && PawnHistory[0].TimeStamp + MAX_HISTORY_LENGTH < M.ClientTimeStamp )
-       PawnHistory.Remove(0,1);
-    while(LocCurveX.Points.Length > 0 &&  LocCurveX.Points[0].InVal + MAX_HISTORY_LENGTH < M.ClientTimeStamp)
+    local int NumToRemove;
+
+    while(NumToRemove < PawnHistory.Length && PawnHistory[NumToRemove].TimeStamp + MaxHistoryLength < M.ClientTimeStamp)
+        NumToRemove++;
+    if(NumToRemove > 0)
+        PawnHistory.Remove(0, NumToRemove);
+
+    NumToRemove = 0;
+    while(NumToRemove < LocCurveX.Points.Length && LocCurveX.Points[NumToRemove].InVal + MaxHistoryLength < M.ClientTimeStamp)
+        NumToRemove++;
+    if(NumToRemove > 0)
     {
-        LocCurveX.Points.Remove(0,1);
-        LocCurveY.Points.Remove(0,1);
-        LocCurveZ.Points.Remove(0,1);
+        LocCurveX.Points.Remove(0, NumToRemove);
+        LocCurveY.Points.Remove(0, NumToRemove);
+        LocCurveZ.Points.Remove(0, NumToRemove);
     }
 }
 
 defaultproperties
 {
+	MaxHistoryLength=0.350000
 	CrouchHeight=29.000000
 	CrouchRadius=25.000000
 	bHidden=True

@@ -11,8 +11,10 @@ function DrawNetInfo(Canvas Canvas,int FontReduction,int HeaderOffsetY,int Playe
         local UTComp_Warmup uWarmup;
         local UTComp_PRI uPRI;
 
-        foreach dynamicactors(class'UTComp_Warmup', uWarmup)
-        break;
+        // Assault has no warmup actor: searching for it on every draw walked all
+        // dynamic actors each frame. Use the one BS_xPlayer.PlayerTick finds.
+        if (BS_xPlayer(Owner) != None)
+            uWarmup = BS_xPlayer(Owner).uWarmup;
 	// draw admins
 	if ( GRI.bMatchHasBegun )
 	{

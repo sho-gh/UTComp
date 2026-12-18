@@ -1,6 +1,7 @@
 class NewNet_ShockBeamFire extends UTComp_ShockBeamFire;
 
-var bool bUseReplicatedInfo;
+var bool bUseReplicatedInfo; // fire from the eye position the client sent (savedVec)
+var bool bUseReplicatedRot;  // fire along the aim the client sent (savedRot)
 var rotator savedRot;
 var vector savedVec;
 
@@ -64,7 +65,7 @@ function DoTrace(Vector Start, Rotator Dir)
     {
         TimeTravel(pingDT);
         bDoReflect = false;
-        X = Vector(Dir);
+        X = class'NewNet_Aim'.static.AimVector(Dir); // exact, not the 3369 table
         End = Start + TraceRange * X;
 
         if(PingDT <=0.0)
@@ -82,12 +83,14 @@ function DoTrace(Vector Start, Rotator Dir)
             PawnHitLocation = HitLocation;
         }
 
-        if(bFirstGo && bBelievesHit && !(Other == BelievedHitActor))
+        // A believed hit with no actor is a dead body on the shooter's screen: no
+        // player to look for (see NewNet_SuperShockBeamFire.DoTrace)
+        if(bFirstGo && bBelievesHit && BelievedHitActor != None && Other != BelievedHitActor)
         {
 
             if(ReflectNum==0)
             {
-                f = 0.02;
+                f = 0.01;
                 while(abs(f) < (0.04 + 2.0*AverDT))
                 {
 
@@ -116,7 +119,7 @@ function DoTrace(Vector Start, Rotator Dir)
                     if(f > 0.00)
                         f = -1.0*f;
                     else
-                        f = -1.0*f+0.02;
+                        f = -1.0*f+0.01;
                 }
               //  if(abs(f)<9.0)
                 //   log("Failed to fix");
@@ -126,7 +129,7 @@ function DoTrace(Vector Start, Rotator Dir)
         {
             if(ReflectNum==0)
             {
-                f = 0.02;
+                f = 0.01;
                 while(abs(f) < (0.04 + 2.0*AverDT))
                 {
                     AltOther=None;
@@ -155,7 +158,7 @@ function DoTrace(Vector Start, Rotator Dir)
                     if(f > 0.00)
                         f = -1.0*f;
                     else
-                        f = -1.0*f+0.02;
+                        f = -1.0*f+0.01;
                 }
                 //if(abs(f)<9.0)
                 //   log("Failed to reverse fix");
@@ -233,18 +236,31 @@ function DoFireEffect()
 
     Instigator.MakeNoise(1.0);
 
-    if(bUseReplicatedInfo)
+    if(bUseReplicatedRot)
     {
-        StartTrace=savedVec;
+        // The client's aim is always used; its eye position only if it passed
+        // MutUTComp.IsReasonableFireStart
+        if(bUseReplicatedInfo)
+            StartTrace=savedVec;
+        else
+            StartTrace = Instigator.Location + Instigator.EyePosition();
         R=SavedRot;
+        // Not for its aim: it warns the bot being shot at (InstantWarnTarget)
+        AdjustAim(StartTrace, AimError);
         bUseReplicatedInfo=false;
+        bUseReplicatedRot=false;
 	}
     else
     {
         // the to-hit trace always starts right in front of the eye
         StartTrace = Instigator.Location + Instigator.EyePosition();
-        Aim = AdjustAim(StartTrace, AimError);
-	    R = rotator(vector(Aim) + VRand()*FRand()*Spread);
+        // For a player at this machine's screen, the angle it shows (see NewNet_Aim)
+        Aim = class'NewNet_Aim'.static.ScreenAim(Instigator.Controller, AdjustAim(StartTrace, AimError));
+        // Without spread, exactly the aim: rotator(vector(Aim)) loses up to a unit
+        if (Spread == 0)
+            R = Aim;
+        else
+	        R = rotator(vector(Aim) + VRand()*FRand()*Spread);
     }
     if(Level.NetMode == NM_Client)
         DoClientTrace(StartTrace, R);
@@ -342,7 +358,7 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
     while (true)
     {
         bDoReflect = false;
-        X = Vector(Dir);
+        X = class'NewNet_Aim'.static.AimVector(Dir); // exact, not the 3369 table
         End = Start + TraceRange * X;
 
         Other = Weapon.Trace(HitLocation, HitNormal, End, Start, true);
@@ -357,7 +373,7 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
             else if ( !Other.bWorldGeometry )
             {
 				// Update hit effect except for pawns (blood) other than vehicles.
-               	if ( Other.IsA('Vehicle') || (!Other.IsA('Pawn') && !Other.IsA('HitScanBlockingVolume')) )
+               	if ( WeaponAttachment(Weapon.ThirdPersonActor) != None && (Other.IsA('Vehicle') || (!Other.IsA('Pawn') && !Other.IsA('HitScanBlockingVolume'))) )
 					WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other, HitLocation, HitNormal);
 
                 HitNormal = Vect(0,0,0);
@@ -369,7 +385,8 @@ simulated function DoClientTrace(Vector Start, Rotator Dir)
         {
             HitLocation = End;
             HitNormal = Vect(0,0,0);
-			WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other,HitLocation,HitNormal);
+			if ( WeaponAttachment(Weapon.ThirdPersonActor) != None )
+				WeaponAttachment(Weapon.ThirdPersonActor).UpdateHit(Other,HitLocation,HitNormal);
         }
 
         SpawnClientBeamEffect(Start, Dir, HitLocation, HitNormal, ReflectNum);

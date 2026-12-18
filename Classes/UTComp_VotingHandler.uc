@@ -31,7 +31,12 @@ function bool StartVote(byte b, byte p, string Options, optional string Caller, 
         VoteSwitch2=p2;
         sVotingOptions=Options;
         sVotingOptionsAlt=Options2;
-        fVotingTime=default.fVotingTime;
+        // The server's VotingTimeLimit, in real seconds. The countdown (Timer) runs in
+        // game time, which runs Level.TimeDilation (1.1 x game speed) times as fast.
+        if(UTCompMutator != None && UTCompMutator.VotingTimeLimit > 0)
+            fVotingTime=UTCompMutator.VotingTimeLimit * Level.TimeDilation;
+        else
+            fVotingTime=default.fVotingTime * Level.TimeDilation;
         bAdminBypassVote=bAdminBypass;
         CallingPlayer = Caller;
         return true;

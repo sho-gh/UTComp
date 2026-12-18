@@ -4,6 +4,10 @@ simulated static function UTComp_PRI GetUTCompPRI(PlayerReplicationInfo PRI)
 {
     local LinkedReplicationInfo lPRI;
 
+    // From WSUTComp (Calypto), GPLv3.
+    if(PRI==None)
+        return None;
+
     if(PRI.CustomReplicationInfo==None)
         return None;  //shouldn't happen
 

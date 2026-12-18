@@ -20,10 +20,22 @@ var byte oldteam;
 var EDoubleClickDir OldDodgeDir;
 var int MultiDodgesRemaining;
 
+// Steep slope clearance (see ApplySlopeClearance)
+var vector SlopeNormal;
+var UTComp_SlopeClearance SlopeHelper;
+
 // UpdateEyeHeight related
 var float OldBaseEyeHeight;
 var float EyeHeightOffset;
 var vector OldLocation;
+
+// Push Grace: the pushes (velocity changes from hits) this pawn got lately, recorded by
+// AddVelocity and read by MutUTComp.IsReasonableFireStart. Pushes less than
+// PUSH_BURST_GAP apart count as one burst: when it started, when the latest push came
+// and the sum of their sizes (uu/s). Server only in practice: only it applies damage.
+// Not replicated. From WSUTComp (Calypto), GPLv3.
+var float NewNetPushStart, NewNetPushLast, NewNetPushSpeed;
+const PUSH_BURST_GAP = 0.5;
 
 replication
 {
@@ -124,7 +136,12 @@ function int NewShieldAbsorb(int dam)
 event Landed(vector HitNormal)
 {
     super.Landed(HitNormal);
-    MultiDodgesRemaining = RepInfo.MaxMultiDodges;
+    // RepInfo can still be None on a client early in a map. 0 is what the unguarded
+    // read gave then, with an Accessed None in the log.
+    if (RepInfo != None)
+        MultiDodgesRemaining = RepInfo.MaxMultiDodges;
+    else
+        MultiDodgesRemaining = 0;
 }
 
 simulated function UpdatePrecacheMaterials()
@@ -383,7 +400,11 @@ simulated function Tick(float DeltaTime)
     if(LocalPC==None)
         LocalPC=Level.GetLocalPlayerController();
 
-    if(LocalPC!=None && LocalPC.PlayerReplicationInfo != none && LocalPC.PlayerReplicationInfo.Team!=None && LocalPC.PlayerReplicationInfo.Team.TeamIndex!=OldTeam)
+    // OldTeam starts at 255, so the local player's first team recolours too: a joining
+    // player's client often colours pawns before the player's own team arrives (the 255
+    // start is from WSUTComp, dedeea7). Only after Setup has coloured this pawn: before that,
+    // ColorSkins would save the default skins and later put them on the real model.
+    if(LocalPC!=None && LocalPC.PlayerReplicationInfo != none && LocalPC.PlayerReplicationInfo.Team!=None && LocalPC.PlayerReplicationInfo.Team.TeamIndex!=OldTeam && bSkinsSaved)
     {
         ColorSkins();
     }
@@ -488,6 +509,19 @@ simulated function SetOverlayMaterial( Material mat, float time, bool bOverride 
                 else
                     SetTimer(time*0.60, false);
             }
+        }
+        // Stock clears the overlay outright when it must stop showing, notably
+        // xPawn.DeactivateSpawnProtection when a spawn-protected player fires: end the skin
+        // flash with it, or MakeOverlay keeps painting ShieldColor until the timer. Inlined
+        // because Timer isn't simulated; the pending timer is left alone (SetTimer here
+        // would cancel the Dying state's Timer). From WSUTComp (Calypto), GPLv3.
+        else if(mat==None && bOverride && overlayActive)
+        {
+            bShieldActive=False;
+            bLinkActive=False;
+            bShockActive=False;
+            bLGActive=False;
+            overlayActive=False;
         }
     }
     if ( Level.bDropDetail || Level.DetailMode == DM_Low)
@@ -1021,13 +1055,170 @@ event UpdateEyeHeight( float DeltaTime )
     Controller.AdjustView(DeltaTime);
 }
 
+// Push Grace: notes each push, then applies it the stock way. The owning client only
+// learns of a push from the server's position correction, about one round trip later,
+// so a shot it fires meanwhile starts where it was before the push (see
+// MutUTComp.IsReasonableFireStart). From WSUTComp (Calypto), GPLv3.
+function AddVelocity(vector NewVelocity)
+{
+    if (!bIgnoreForces && NewVelocity != vect(0,0,0))
+    {
+        if (Level.TimeSeconds - NewNetPushLast > PUSH_BURST_GAP)
+        {
+            NewNetPushStart = Level.TimeSeconds;
+            NewNetPushSpeed = 0;
+        }
+        NewNetPushSpeed += VSize(NewVelocity);
+        NewNetPushLast = Level.TimeSeconds;
+    }
+    Super.AddVelocity(NewVelocity);
+}
+
+// The 3369 xPawn version with a None check on Weapon, which is None after the Super call
+// when switching to no weapon (Accessed None 'Weapon' in the server log). The 3374 patch's
+// xPawn has the same check. Skips xPawn's version: super(UnrealPawn) is what its Super
+// calls. From WSUTComp, GPLv3.
+function ServerChangedWeapon(Weapon OldWeapon, Weapon NewWeapon)
+{
+    local float InvisTime;
+
+    if ( bInvis )
+    {
+        if ( (OldWeapon != None) && (OldWeapon.OverlayMaterial == InvisMaterial) )
+            InvisTime = OldWeapon.ClientOverlayCounter;
+        else
+            InvisTime = 20000;
+    }
+    if (HasUDamage() || bInvis)
+        SetWeaponOverlay(None, 0.f, true);
+
+    super(UnrealPawn).ServerChangedWeapon(OldWeapon, NewWeapon);
+
+    if (bInvis)
+        SetWeaponOverlay(InvisMaterial, InvisTime, true);
+    else if (HasUDamage())
+        SetWeaponOverlay(UDamageWeaponMaterial, UDamageTime - Level.TimeSeconds, false);
+
+    if (Weapon != None)
+    {
+        if (bBerserk)
+            Weapon.StartBerserk();
+        else if ( Weapon.bBerserk )
+            Weapon.StopBerserk();
+    }
+}
+
+// Steep slope clearance (ported from WSUTComp V31, 961b0eb and 523d471). At high FPS a
+// player sliding down a steep slope can end up inside it: stuck on BSP and meshes, or
+// falling through terrain. Server setting SlopeClearance (0 = off).
+
+simulated function Destroyed()
+{
+    if (SlopeHelper != None)
+        SlopeHelper.Destroy();
+    Super.Destroyed();
+}
+
+function PossessedBy(Controller C)
+{
+    Super.PossessedBy(C);
+    // Bots navigate with NotifyHitWall, which bDirectHitWall bypasses
+    bDirectHitWall = PlayerController(C) != None;
+}
+
+// Players only get HitWall with bDirectHitWall: Controller.MinHitWall is -1, so the
+// engine returns before the event (the stock Pawn.HitWall is empty). Sliding on
+// something too steep to walk on, queue ApplySlopeClearance for the end of this
+// physics step.
+event HitWall(vector HitNormal, actor Wall)
+{
+    local Actor A;
+    local int i;
+
+    if (Physics != PHYS_Falling || Wall == None || !Wall.bWorldGeometry)
+        return;
+
+    if (RepInfo == None)
+        foreach DynamicActors(class'UTComp_ServerReplicationInfo', RepInfo)
+            break;
+    if (RepInfo == None || RepInfo.SlopeClearance <= 0)
+        return;
+
+    if (SlopeHelper == None)
+    {
+        SlopeHelper = Spawn(class'UTComp_SlopeClearance', self);
+        if (SlopeHelper == None)
+            return;
+    }
+
+    // Once per step: the engine pops one PendingTouch at the end of each physics step
+    for (A = PendingTouch; A != None && A != SlopeHelper && i < 8; A = A.PendingTouch)
+        i++;
+    if (A == SlopeHelper)
+        SlopeNormal += HitNormal;
+    else if (PendingTouch == None)
+    {
+        SlopeNormal = HitNormal;
+        SlopeHelper.PendingTouch = None;
+        PendingTouch = SlopeHelper;
+    }
+    // Otherwise another actor (a teleporter, a jump pad) waits for the end of this
+    // step. Going in front of it would hold it back for as long as the pawn keeps
+    // hitting walls in the air, so this step goes without the clearance.
+}
+
+// MoveActor stops 2 uu short along the move, so a slide leaves a gap of about
+// 2.5 * sin(approach angle). physFalling makes Velocity parallel to the slope after
+// each hit and only a frame of gravity points the next move back in, so at high fps
+// the gap shrinks to float rounding and the next trace starts inside: BSP and meshes
+// then block every move, terrain lets the pawn fall through. Restoring a fixed gap
+// leaves Velocity alone, so gravity brings the pawn back at an angle that doesn't
+// depend on fps, like a spectator's MoveSmooth. Called by UTComp_SlopeClearance.
+function ApplySlopeClearance()
+{
+    local vector N, Dir, Start, HitLocation, HitNormal, Extent;
+    local float Gap;
+
+    N = Normal(SlopeNormal);
+    SlopeNormal = vect(0,0,0);
+    if (Physics != PHYS_Falling || N == vect(0,0,0) || RepInfo == None)
+        return;
+
+    Extent.X = CollisionRadius;
+    Extent.Y = CollisionRadius;
+    Extent.Z = CollisionHeight;
+    // Over a 5 uu trace BSP, meshes and terrain all pull their hit back exactly 0.5 uu,
+    // so starting 2.5 uu out the gap is Dist - 2 (and -2 means the start is obstructed)
+    Start = Location + 2.5 * N;
+    if (Trace(HitLocation, HitNormal, Location - 2.5 * N, Start, false, Extent) == None)
+        return;
+    Gap = ((Start - HitLocation) Dot N) - 2.0;
+    if (Gap <= -2.0 || Gap >= RepInfo.SlopeClearance)
+        return;
+
+    // Never push up: along the normal, every step spent moving into the slope lifted
+    // the pawn, ratcheting it up the slope at high fps. Pushed sideways, moving back in
+    // only undoes the push and falling back lands lower. A ditch has no sideways out.
+    Dir = N;
+    if (Dir.Z > 0)
+    {
+        Dir.Z = 0;
+        Dir = Normal(Dir);
+    }
+    if ((Dir Dot N) >= 0.5)
+        Move(((RepInfo.SlopeClearance - Gap) / (Dir Dot N)) * Dir);
+}
+
 defaultproperties
 {
+	// The owning client's pawn never gets PossessedBy, so players are the default
+	bDirectHitWall=True
 	ShieldColor=(G=65,R=105)
 	LinkColor=(G=100)
 	shockcolor=(B=80,R=80)
 	lgcolor=(B=80,G=40,R=40)
 	beffectscleared=True
+	oldteam=255
 	BrightSkinColors(0)=(A=255)
 	BrightSkinColors(1)=(R=200,A=255)
 	BrightSkinColors(2)=(B=200,G=64,R=50,A=255)
