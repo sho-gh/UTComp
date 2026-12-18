@@ -463,7 +463,7 @@ UTComp's voting system allows players to switch maps and gametypes, along with b
 	<li><b>Enable Enhanced Netcode</b>
 		<dl><dd>Enables or disables UTComp's Enhanced Netcode. As long as the server has Enhanced Netcode enabled, every player can choose his own netcode setting. See the <a href="#topic41">Enhanced Netcode</a> section for more information.</dl>
 	<li><b>Enable Netcode Debug Log</b>
-		<dl><dd>If enabled, each map writes a file in the UserLogs folder of your UT2004 install (UTCompNetcode_MAP_DATE_TIME.log): every Instagib rifle (SSR) shot you fire with Enhanced Netcode, the server's verdict on it (hit or miss, how far back it checked, whether it fired the shot at all), and every shot that hits you, with the shooter's ping and whether you were behind cover. A summary is added when the map ends or you disconnect (not if you close the game during a map). It stays on until you turn it off; a console line at the start of each map reminds you. Old files are never deleted, so clear the folder now and then.</dl>
+		<dl><dd>If enabled, each map writes a file in the UserLogs folder of your UT2004 install (UTCompNetcode_MAP_DATE_TIME.log): every Instagib rifle (SSR) shot you fire with Enhanced Netcode, the server's verdict on it (hit or miss, how far back it checked, whether it fired the shot at all), and every shot that hits you, with the shooter's ping and whether you were behind cover, plus a line whenever your netspeed changes. A summary is added when the map ends or you disconnect (not if you close the game during a map). It stays on until you turn it off; a console line at the start of each map reminds you. Old files are never deleted, so clear the folder now and then.</dl>
 </ul>
 
 <p><hr>
@@ -554,7 +554,7 @@ Some of the basic UTComp server settings can be configured directly in Webadmin.
 	<li><b>Enable Enhanced Netcode</b>
 		<dl><dd>If checked, the server will have Enhanced Netcode enabled. Players will be able to choose whether they wish to use it or not. If unchecked, Enhanced Netcode will always be disabled.</dl>
 	<li><b>Netcode debug log</b>
-		<dl><dd>Writes the Enhanced Netcode's Instagib rifle (SSR) shots to a file per map in the server's UserLogs folder, next to System (UTCompNetcode_PORT_MAP_DATE_TIME.log). <i>Problems only</i> writes unregistered hits, ghost hits, shots the server didn't fire, shots fired with the server's own aim, pings above the rewind limit and hits on players behind cover, plus a summary per player at the end of each map: a few KB per map, fine to leave on. <i>Every shot</i> also writes all other shots, about 200 bytes each. The server never deletes these files. Applies from the next map.</dl>
+		<dl><dd>Writes the Enhanced Netcode's Instagib rifle (SSR) shots to a file per map in the server's UserLogs folder, next to System (UTCompNetcode_PORT_MAP_DATE_TIME.log). <i>Problems only</i> writes unregistered hits, ghost hits, shots the server didn't fire, shots fired with the server's own aim, pings above the rewind limit, hits on players behind cover and each player's netspeed (when it changes), plus a summary per player at the end of each map: a few KB per map, fine to leave on. <i>Every shot</i> also writes all other shots, about 200 bytes each. The server never deletes these files. Applies from the next map.</dl>
 	<li><b>Enable Serverside Demo Recording</b>
 		<dl><dd>If checked, servers will automatically record server-side demos of each match. Make sure you have plenty of free hard drive space if you enable this!</dl>
 	<li><b>Enable Team Overlay</b>

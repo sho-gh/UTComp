@@ -40,12 +40,14 @@ struct PlayerCounts
     var string Name;
     var int Shots, Hits, Unregs, GhostHits, Refused, ServerAim, Capped, CoverHits;
     var int PingSum, PingMax, LossMax, GhostMax;
+    var int NetSpeed, NetSpeedMin, NetSpeedMax; // the server's netspeed for this player: latest, lowest, highest
 };
 var array<PlayerCounts> Counts;
 
 // Player: counts for the summary, and the shots still waiting for a verdict
 var int ShotCount, Verdicts, Unregs, GhostHits, Refused, ServerAim, Capped, NoVerdict;
 var int HitsTaken, HitsTakenCover;
+var int LoggedNetSpeed;  // the netspeed last written (header or NETSPEED line)
 var array<int> PendingShot;
 var array<byte> PendingStamp;
 
@@ -118,7 +120,9 @@ function WriteServerHeader()
             $ MsOf(Limit / TD) $ " ms of real ping (" $ Limit $ " s of game time), SSR fire rate " $ Mut.InstaFireRate
             $ " s of game time, pass-through " $ Mut.bSSRPassThrough $ ", move updates every " $ MsOf(Mut.NetMoveDelta)
             $ " ms (0 = stock), slope clearance " $ Mut.SlopeClearance $ ", server tick rate "
-            $ ConsoleCommand("get IpDrv.TcpNetDriver NetServerMaxTickRate"));
+            $ ConsoleCommand("get IpDrv.TcpNetDriver NetServerMaxTickRate") $ ", netspeed " $ Mut.MinNetSpeed
+            $ " to " $ Mut.MaxNetSpeed $ " (UTComp), server cap "
+            $ ConsoleCommand("get IpDrv.TcpNetDriver MaxInternetClientRate"));
     }
     if (Detail >= 2)
         Logf("Detail: every shot");
@@ -145,7 +149,10 @@ function OpenClient(PlayerController PC)
     if (PC.PlayerReplicationInfo != None)
         S = S $ " \"" $ PC.PlayerReplicationInfo.PlayerName $ "\"";
     if (PC.Player != None)
+    {
         S = S $ ", netspeed " $ PC.Player.CurrentNetSpeed;
+        LoggedNetSpeed = PC.Player.CurrentNetSpeed;
+    }
     if (class'BS_xPlayer'.static.UseNewNet())
         Logf(S $ ", enhanced netcode on");
     else
@@ -169,6 +176,10 @@ function WriteLegend(optional bool bForPlayer)
     Logf("cover = the player hit was behind cover where they really were.");
     Logf("Problems: UNREG = the shooter saw a hit, the server missed; GHOSTHIT = the shooter saw a miss, the server hit; REFUSED = the server didn't fire it;");
     Logf("SERVERAIM = the server fired with its own aim; CAPPED = ping above the rewind limit; COVER = a player hit was behind cover.");
+    if (bForPlayer)
+        Logf("NETSPEED = your game's netspeed changed (the server caps it at its own maximum: see the server's log).");
+    else
+        Logf("NETSPEED = the netspeed the server uses for a player: at their first logged shot, then when it changes.");
 }
 
 // Writes the summary and closes the file (.tmp becomes .log)
@@ -190,13 +201,28 @@ function Finish()
 
 // One shot checked by the server: counts it, and writes Line if it had a
 // problem or the detail is "every shot"
-function ServerShot(PlayerReplicationInfo PRI, byte Problems, string Line, bool bHit, int PingMs, int Loss, int Ghost)
+// NetSpeed: the server's netspeed for the shooter (0 if unknown)
+function ServerShot(PlayerReplicationInfo PRI, byte Problems, string Line, bool bHit, int PingMs, int Loss, int Ghost, int NetSpeed)
 {
     local int i;
 
     i = CountsFor(PRI);
     if (i < 0)
         return;
+    if (NetSpeed > 0 && NetSpeed != Counts[i].NetSpeed)
+    {
+        WriteServerHeader();
+        if (Counts[i].NetSpeed == 0)
+        {
+            Logf(ClockText(Level) $ " NETSPEED " $ Quote(PRI.PlayerName) $ " " $ NetSpeed);
+            Counts[i].NetSpeedMin = NetSpeed;
+        }
+        else
+            Logf(ClockText(Level) $ " NETSPEED " $ Quote(PRI.PlayerName) $ " " $ NetSpeed $ " (was " $ Counts[i].NetSpeed $ ")");
+        Counts[i].NetSpeed = NetSpeed;
+        Counts[i].NetSpeedMin = Min(Counts[i].NetSpeedMin, NetSpeed);
+        Counts[i].NetSpeedMax = Max(Counts[i].NetSpeedMax, NetSpeed);
+    }
     Counts[i].Shots++;
     if (bHit)
         Counts[i].Hits++;
@@ -253,6 +279,16 @@ function int CountsFor(PlayerReplicationInfo PRI)
     return i;
 }
 
+// " netspeed=N", or " netspeed min=N max=M" if it changed during the map
+static function string NetSpeedText(int Low, int High)
+{
+    if (High <= 0)
+        return "";
+    if (Low == High)
+        return " netspeed=" $ High;
+    return " netspeed min=" $ Low $ " max=" $ High;
+}
+
 function WriteServerSummary()
 {
     local int i, AvgPing;
@@ -268,7 +304,7 @@ function WriteServerSummary()
             $ " unregs=" $ Counts[i].Unregs $ " ghosthits=" $ Counts[i].GhostHits $ " refused=" $ Counts[i].Refused
             $ " serveraim=" $ Counts[i].ServerAim $ " capped=" $ Counts[i].Capped $ " coverhits=" $ Counts[i].CoverHits
             $ " ping avg=" $ AvgPing $ " max=" $ Counts[i].PingMax $ " pl max=" $ Counts[i].LossMax
-            $ " ghost max=" $ Counts[i].GhostMax);
+            $ " ghost max=" $ Counts[i].GhostMax $ NetSpeedText(Counts[i].NetSpeedMin, Counts[i].NetSpeedMax));
     }
 }
 
@@ -341,6 +377,15 @@ function ClientVerdict(byte Stamp, byte Problems, string Line)
     if ((Problems & PROB_CAPPED) != 0)
         Capped++;
     Logf(ClockText(Level) $ " VERDICT " $ Shot $ ": " $ Line);
+}
+
+// This game's netspeed (BS_xPlayer.PlayerTick): a line when it changes
+function ClientNetSpeed(int NetSpeed)
+{
+    if (NetSpeed == LoggedNetSpeed)
+        return;
+    Logf(ClockText(Level) $ " NETSPEED " $ NetSpeed $ " (was " $ LoggedNetSpeed $ ")");
+    LoggedNetSpeed = NetSpeed;
 }
 
 // A shot that hit this player (see BS_xPlayer.ClientNetcodeHitBy)

@@ -154,7 +154,7 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     local array<byte> HitCover;
     local PawnCollisionCopy PCC;
     local bool bAnyVictimLogs, bBelievedFound, bCover, bCapped;
-    local int i, n, PingMs, Loss, MissedBy, MaxGhost;
+    local int i, n, PingMs, Loss, MissedBy, MaxGhost, NetSpeed;
     local float TD;
     local vector D;
     local string Behind, BehindForPlayer, Line;
@@ -273,7 +273,11 @@ function ReportShot(vector Start, vector X, Actor Other, float Ghost, float Used
     Line = class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F);
 
     if (L != None)
-        L.ServerShot(PRI, Problems, Line, Hits.Length > 0, PingMs, Loss, MaxGhost);
+    {
+        if (PC.Player != None)
+            NetSpeed = PC.Player.CurrentNetSpeed; // the server's, capped at its maximum
+        L.ServerShot(PRI, Problems, Line, Hits.Length > 0, PingMs, Loss, MaxGhost, NetSpeed);
+    }
     if (Shooter != None && Shooter.bNetcodeLogOn)
         Shooter.ClientNetcodeVerdict(LogStamp, Problems, class'UTComp_NetcodeLog'.static.ShotLine(Level, PRI, F, true));
     for (i = 0; i < Hits.Length; i++)
