@@ -121,7 +121,8 @@ function WriteServerHeader()
             $ " s of game time, pass-through " $ Mut.bSSRPassThrough $ ", move updates every " $ MsOf(Mut.NetMoveDelta)
             $ " ms (0 = stock), slope clearance " $ Mut.SlopeClearance $ ", server tick rate "
             $ ConsoleCommand("get IpDrv.TcpNetDriver NetServerMaxTickRate") $ ", netspeed " $ Mut.MinNetSpeed
-            $ " to " $ Mut.MaxNetSpeed $ " (UTComp), server cap "
+            $ " to " $ Mut.MaxNetSpeed $ " (UTComp), server MaxClientRate "
+            $ ConsoleCommand("get IpDrv.TcpNetDriver MaxClientRate") $ ", MaxInternetClientRate "
             $ ConsoleCommand("get IpDrv.TcpNetDriver MaxInternetClientRate"));
     }
     if (Detail >= 2)
