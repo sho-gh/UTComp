@@ -47,6 +47,7 @@ var array<PlayerCounts> Counts;
 // Player: counts for the summary, and the shots still waiting for a verdict
 var int ShotCount, Verdicts, Unregs, GhostHits, Refused, ServerAim, Capped, NoVerdict;
 var int HitsTaken, HitsTakenCover;
+var int Deaths, DeadShots;  // deaths, and shots still waiting for a verdict when one came
 var int LoggedNetSpeed;  // the netspeed last written (header or NETSPEED line)
 var array<int> PendingShot;
 var array<byte> PendingStamp;
@@ -177,7 +178,10 @@ function WriteLegend(optional bool bForPlayer)
     Logf("Problems: UNREG = the shooter saw a hit, the server missed; GHOSTHIT = the shooter saw a miss, the server hit; REFUSED = the server didn't fire it;");
     Logf("SERVERAIM = the server fired with its own aim; CAPPED = ping above the rewind limit; COVER = a player hit was behind cover.");
     if (bForPlayer)
+    {
         Logf("NETSPEED = your game's netspeed changed (the server caps it at its own maximum: see the server's log).");
+        Logf("YOU DIED = the death message for you arrived; shots still waiting for a verdict then were never fired: the server had already removed your rifle.");
+    }
     else
         Logf("NETSPEED = the netspeed the server uses for a player: at their first logged shot, then when it changes.");
 }
@@ -397,13 +401,40 @@ function ClientHitBy(bool bCover, string Line)
     Logf(ClockText(Level) $ " HIT ON YOU: " $ Line);
 }
 
+// This player died (BS_xPlayer.ReceiveLocalizedMessage). The server removes a dead
+// player's rifle at once, so a shot that reached it after the death (or was still
+// held back for the refire time) is dropped and gets no verdict. Verdicts and the
+// death message arrive in the order the server sent them, so every shot still
+// waiting now is one of those.
+function ClientDied(PlayerReplicationInfo Killer, bool bSuicide, Object DamageType)
+{
+    local int i;
+    local string S;
+
+    Deaths++;
+    S = ClockText(Level) $ " YOU DIED";
+    if (!bSuicide && Killer != None)
+        S = S $ " killed by " $ Quote(PlayerName(Killer));
+    else
+        S = S $ " (no killer: suicide, a fall or the map)";
+    if (DamageType != None)
+        S = S $ " damage=" $ string(DamageType.Name);
+    Logf(S);
+    for (i = 0; i < PendingShot.Length; i++)
+        Logf(ClockText(Level) $ " NO VERDICT for shot #" $ PendingShot[i] $ ": you were dead on the server before it was fired, so it never was");
+    DeadShots += PendingShot.Length;
+    PendingShot.Length = 0;
+    PendingStamp.Length = 0;
+}
+
 function WriteClientSummary()
 {
     NoVerdict += PendingShot.Length;
     Logf("");
     Logf(ClockText(Level) $ " SUMMARY shots=" $ ShotCount $ " verdicts=" $ Verdicts $ " unregs=" $ Unregs
         $ " ghosthits=" $ GhostHits $ " refused=" $ Refused $ " serveraim=" $ ServerAim $ " capped=" $ Capped
-        $ " noverdict=" $ NoVerdict $ " hitsonyou=" $ HitsTaken $ " hitsonyoubehindcover=" $ HitsTakenCover);
+        $ " noverdict=" $ NoVerdict $ " hitsonyou=" $ HitsTaken $ " hitsonyoubehindcover=" $ HitsTakenCover
+        $ " deaths=" $ Deaths $ " shotsafterdeath=" $ DeadShots);
 }
 
 //==========================

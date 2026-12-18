@@ -2756,6 +2756,17 @@ simulated function ClientNetcodeVerdict(byte Stamp, byte Problems, string Line)
         NetcodeLog.ClientVerdict(Stamp, Problems, Line);
 }
 
+// The death message for this player (GameInfo.BroadcastDeathMessage: switch 0 =
+// killed by RelatedPRI_1, 1 = no killer; RelatedPRI_2 = the victim; the damage type).
+// The netcode debug log notes it, and the shots that died with the player.
+simulated event ReceiveLocalizedMessage(class<LocalMessage> Message, optional int Switch, optional PlayerReplicationInfo RelatedPRI_1, optional PlayerReplicationInfo RelatedPRI_2, optional Object OptionalObject)
+{
+    Super.ReceiveLocalizedMessage(Message, Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject);
+    if (NetcodeLog != None && PlayerReplicationInfo != None && RelatedPRI_2 == PlayerReplicationInfo
+        && (Switch == 0 || Switch == 1) && class<DamageType>(OptionalObject) != None)
+        NetcodeLog.ClientDied(RelatedPRI_1, Switch == 1, OptionalObject);
+}
+
 // A shot that hit this player, sent only while they log
 simulated function ClientNetcodeHitBy(bool bCover, string Line)
 {
